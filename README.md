@@ -1,32 +1,213 @@
-# React + TypeScript + Vite
+# UMBC Stormwater Management Interactive Map: Architecture
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+How the pieces fit together and how data moves between them.
 
-Currently, two official plugins are available:
+## Architecture at a glance
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```mermaid
+flowchart LR
+    subgraph Client["Browser (tablet or desktop)"]
+        UI["React app<br/>Vite + react-router"]
+        MAP["Map view"]
+    end
 
-## React Compiler
+    OSM["OpenStreetMap<br/>tile servers"]
+    AUTH["UMBC SSO or<br/>Google OAuth"]
+    API["Hono REST API"]
+    DB[("PostgreSQL")]
+    BOX["Box<br/>PDFs and photos"]
+    MAIL["Email to<br/>Work Control"]
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+    UI --> MAP
+    MAP -- "map tiles" --> OSM
+    UI -- "sign in" --> AUTH
+    UI -- "HTTPS + JSON" --> API
+    API -- "verify identity" --> AUTH
+    API -- "SQL" --> DB
+    API -- "Box REST SDK" --> BOX
+    API -- "failure alerts" --> MAIL
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+| Component | Responsibility |
+| --- | --- |
+| **React app** | Renders the map, BMP menu, inspection form, and admin screens. Never talks to the database or Box directly. |
+| **OpenStreetMap** | Supplies background map tiles only. BMP locations come from our database. |
+| **Hono API** | The only component that reads or writes PostgreSQL and Box. Enforces roles and business rules. |
+| **PostgreSQL** | Source of truth for facilities, templates, users, inspections, attachments, and alerts. |
+| **Box** | Stores the generated inspection PDFs and photos. The database only keeps their `box_file_id`. |
+| **Email** | Notifies Work Control when an inspection fails so a work order can be submitted. |
+
+## Data flows
+
+### 1. Loading the map and browsing a BMP
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as React app
+    participant OSM as OpenStreetMap
+    participant API as Hono API
+    participant DB as PostgreSQL
+    participant Storage as Box
+
+    User->>UI: Open the app and sign in
+    UI->>API: GET /api/facilities
+    API->>DB: Select facilities that have coordinates
+    DB-->>API: Facility rows
+    API-->>UI: JSON list for the pins
+    UI->>OSM: Request map tiles
+    OSM-->>UI: Tiles
+    UI-->>User: Map with one pin per facility
+
+    User->>UI: Tap a pin
+    UI->>API: GET /api/facilities/:id
+    API->>DB: Facility details and past inspections
+    DB-->>API: Rows
+    API-->>UI: Data for the BMP menu
+
+    User->>UI: Tap a past inspection
+    UI->>API: GET /api/inspections/:id/pdf
+    API->>Storage: Fetch the PDF by box_file_id
+    Storage-->>API: PDF
+    API-->>UI: PDF to display
+```
+
+Facilities with no coordinates are stored but have no pin, so the frontend only draws facilities where `latitude` and `longitude` are present.
+
+### 2. Submitting an inspection
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Inspector
+    participant UI as React app
+    participant API as Hono API
+    participant DB as PostgreSQL
+    participant Storage as Box
+    participant Mail as Email service
+
+    Inspector->>UI: Tap a pin, press Submit inspection
+    UI->>API: GET /api/facilities/:id/template
+    API->>DB: Select the template for the facility type
+    DB-->>API: form_fields (JSONB)
+    API-->>UI: Template, so the form renders pre-filled
+    Inspector->>UI: Complete the checklist, add notes and photos
+    UI->>API: POST /api/inspections (form data and photos)
+    API->>API: Check session and role, take inspector_id from session
+    API->>API: Generate a PDF of the completed form
+    API->>Storage: Upload the PDF and photos
+    Storage-->>API: box_file_id for each file
+    API->>DB: BEGIN, insert inspection and attachments
+    alt compliance_status is non-compliant
+        API->>DB: Insert alert with status pending
+    end
+    API->>DB: COMMIT
+    opt an alert was created
+        API->>Mail: Email Work Control about the failure
+        API->>DB: Update alert to sent or failed, set sent_date
+    end
+    API-->>UI: 201 Created
+```
+
+Why it is ordered this way:
+
+- **Box first, database second.** The inspection row is only written once the PDF is safely in Box, so no row ever points at a missing file. If the upload fails, nothing is inserted and the inspector can retry.
+- **One transaction.** The inspection, its attachments, and the alert are written together, so a failed inspection can never be saved without its alert.
+- **Email after commit.** The alert row exists before the email is sent. If sending fails, the alert stays `pending` or `failed` and a retry job can pick it up. This is how we meet the "100% delivery" reliability requirement.
+
+### 3. Administrator actions
+
+- **Edit a BMP.** The admin taps a pin, presses Edit asset, and the UI calls `PATCH /api/facilities/:id`. The API checks the admin role, updates `facility`, and every other user sees the change the next time they load that facility.
+- **Manage inspectors.** Adding an inspector inserts an `app_user` row. Removing one sets `is_active = false` instead of deleting the row, which revokes access immediately while preserving the inspections they submitted.
+- **Annual report.** A query over `inspection` grouped by facility and year. There is no separate reports table.
+
+### 4. Loading the initial BMP data
+
+The BMP list comes from the spreadsheet UMBC provided, converted into SQL by a script.
+
+```mermaid
+flowchart LR
+    XLS["UMBC BMP spreadsheet<br/>(Excel)"] -- "export" --> CSV["db/seeds/bmps.csv"]
+    CSV --> GEN["generate_seed.mjs"]
+    GEN --> SQL["db/seeds/seed.sql"]
+    SQL -- "psql" --> DB[("PostgreSQL<br/>facility_type, facility")]
+    GEN -. "summary" .-> REPORT["Console report:<br/>skipped, merged,<br/>repaired rows"]
+```
+
+What the generator does:
+
+- **One facility per MS4 BMP ID.** The sheet has one row per permit or project, so several rows can describe the same BMP. They are merged, and the project names are collected into `description`.
+- **The pin comes from the first row with coordinates.** Some MS4 IDs cover devices at several locations (for example `UMBC15BMP0038` covers 15 micro-bioretentions). Only one pin is kept per ID.
+- **Coordinates are latitude first**, even though the sheet's header says "Longitude, Latitude". Values outside the campus area are rejected, and the one comma-for-decimal typo is repaired.
+- **BMPs with no coordinates are still added**, with NULL latitude and longitude.
+- Re-running is safe: existing facility types and BMP numbers are left alone.
+
+## Where data lives
+
+| Data | Stored in | Notes |
+| --- | --- | --- |
+| BMP details (name, type, outfall, drainage area, location) | PostgreSQL `facility`, `facility_type` | Seeded from the spreadsheet, edited by admins through the API |
+| Inspection record (who, when, status, notes) | PostgreSQL `inspection` | Never edited or deleted after submission |
+| Completed inspection form | Box (PDF) | Referenced by `inspection.box_file_id` |
+| Photos | Box | Referenced by `attachment.box_file_id` |
+| Form definitions | PostgreSQL `inspection_template.form_fields` | JSONB, used to render forms dynamically |
+| Failure alerts | PostgreSQL `alert` | Tracks pending, sent, or failed delivery |
+| Users and roles | PostgreSQL `app_user` | `inspector` or `admin`, deactivated rather than deleted |
+| Map background | OpenStreetMap tile servers | Not stored by us |
+
+## Data model
+
+```mermaid
+erDiagram
+    FACILITY_TYPE ||--o{ FACILITY : classifies
+    FACILITY_TYPE ||--o{ INSPECTION_TEMPLATE : "has templates"
+    FACILITY ||--o{ INSPECTION : "is inspected in"
+    INSPECTION_TEMPLATE ||--o{ INSPECTION : "is used by"
+    APP_USER ||--o{ INSPECTION : performs
+    APP_USER ||--o{ LOGIN_SESSION : has
+    INSPECTION ||--o{ ATTACHMENT : has
+    INSPECTION ||--o{ ALERT : triggers
+
+    FACILITY {
+        int facility_id PK
+        int type_id FK
+        text bmp_number UK
+        text bmp_name
+        text asset_tag
+        text description
+        text outfall_point
+        text drainage_area_code
+        numeric latitude
+        numeric longitude
+    }
+    INSPECTION {
+        int inspection_id PK
+        int facility_id FK
+        int template_id FK
+        int inspector_id FK
+        date inspection_date
+        text inspection_type
+        text compliance_status
+        text notes
+        text box_file_id
+    }
+    ALERT {
+        int alert_id PK
+        int inspection_id FK
+        text recipient_email
+        timestamptz sent_date
+        text status
+    }
+```
+
+The full definition is in `db/schema.sql`.
+
+## Design rules
+
+1. **One source of truth.** All users read and write the same PostgreSQL database through the API. Browsers do not keep their own copy of facility data.
+2. **The API is the only door.** The frontend never connects to PostgreSQL or Box directly.
+3. **Submitted inspections are immutable.** This is enforced in the API by not exposing edit or delete routes for them.
+4. **The server decides who the inspector is.** `inspector_id` is taken from the authenticated session, never from the request body.
+5. **Roles are enforced on the server.** Only admins can edit facilities, manage users, or run reports.
+6. **Users are deactivated, not deleted.** This keeps inspection history intact.
+7. **Secrets stay out of git.** Database URL and Box credentials go in `.env`, which is git-ignored.
