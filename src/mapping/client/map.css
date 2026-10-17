@@ -1,0 +1,297 @@
+/* Namespaced so they cannot collide with App.css / index.css.
+   The palette below is carried by custom properties on .map-shell, which every
+   control inside the map inherits — the names are prefixed so a stylesheet
+   elsewhere on the page cannot trip them. */
+
+/* The map window. `flex: none` keeps it from being squished to zero when it is
+   dropped into a flex-column layout (the Vite starter's #root is one), and the
+   viewport height gives Leaflet a definite size at init — a zero-height
+   container is what renders as a blank map. */
+.map-shell {
+  position: relative;
+  width: 100%;
+  height: 70vh;
+  min-height: 320px;
+  flex: none;
+
+  --bmp-line: #d8d8de;
+  --bmp-muted: #55606b;
+  --bmp-text: #1a1a1a;
+  --bmp-gold: #fdb515;
+  --bmp-gold-tint: #fff2cc;
+}
+
+.bmp-map {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- The control dock: three buttons, bottom-left, over the map ---- */
+
+.map-dock {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 430;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.dock-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  background: #fff;
+  color: var(--bmp-text);
+  border: 1px solid var(--bmp-line);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.dock-btn:hover {
+  border-color: var(--bmp-gold);
+}
+
+/* A button that opened a panel, or switched a mode on, reads gold. */
+.dock-btn[data-open=""] {
+  background: var(--bmp-gold-tint);
+  border-color: var(--bmp-gold);
+}
+
+/* The panel a button opens grows up from the dock and is capped to the map's
+   own height, so a long layer list scrolls inside it instead of running past
+   the bottom of the page. */
+.dock-popup {
+  position: absolute;
+  left: 12px;
+  bottom: 52px;
+  z-index: 430;
+  width: 320px;
+  max-height: calc(100% - 64px);
+  overflow: hidden;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+}
+
+/* The layer menu is normally a floating panel; inside the popup it is just the
+   next block down, so its own positioning is switched off — left alone it
+   escapes the popup and only the dropdown shows. */
+.dock-popup .layer-control {
+  position: static;
+  width: auto;
+  max-height: none;
+  top: auto;
+  right: auto;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---- The basemap dropdown, wherever it sits ---- */
+
+.basemap-select {
+  font: inherit;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff;
+  color: #1a1a1a;
+  border: 1px solid var(--bmp-gold);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.basemap-select:hover {
+  border-color: #a67a05;
+}
+
+/* The name of the option in use, shown beside the select so the label and the
+   map agree. */
+.basemap-label {
+  font-size: 11px;
+  color: var(--bmp-text);
+  background: rgba(255, 255, 255, 0.92);
+  padding: 0 2px;
+  border-radius: 4px;
+}
+
+.dock-select {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 4px;
+}
+
+/* ---- The overlay's join column, offered beside the auto choice ---- */
+
+.dock-join {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px 4px;
+}
+
+.dock-join-label {
+  font-size: 11px;
+  color: var(--bmp-muted);
+}
+
+.dock-join select {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  background: #fff;
+  color: #1a1a1a;
+  border: 1px solid var(--bmp-line);
+}
+
+/* ---- The layer menu ---- */
+
+.layer-control {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.layer-head {
+  padding: 8px 12px 6px;
+  border-bottom: 1px solid var(--bmp-line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layer-head h2 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bmp-text);
+}
+
+.layer-summary {
+  font-size: 11px;
+  color: var(--bmp-muted);
+}
+
+.layer-style {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--bmp-line);
+}
+
+.layer-style-label {
+  font-size: 11px;
+  color: var(--bmp-muted);
+  margin-right: 6px;
+}
+
+.layer-style-toggle {
+  font: inherit;
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #f2f2f4;
+  color: var(--bmp-muted);
+  border: 1px solid var(--bmp-line);
+  cursor: pointer;
+}
+
+.layer-style-toggle.active {
+  background: var(--bmp-gold-tint);
+  color: var(--bmp-text);
+  border-color: var(--bmp-gold);
+  font-weight: 600;
+}
+
+.layer-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.layer-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bmp-muted);
+  padding: 2px 8px 0;
+}
+
+/* The list scrolls inside whatever box holds it, so a twenty-layer export stays
+   usable on a small screen. */
+.layer-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+}
+
+.layer-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.layer-item:hover {
+  background: var(--bmp-gold-tint);
+}
+
+.layer-item.off {
+  opacity: 0.55;
+}
+
+/* The swatch is the colour the map paints that layer with, so a row in the menu
+   and the shapes on the map agree. */
+.layer-swatch {
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+.layer-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--bmp-text);
+  flex: 1;
+}
+
+.layer-count {
+  font-size: 11px;
+  color: var(--bmp-muted);
+}
+
+.layer-toggle {
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--bmp-text);
+  border: 1px solid var(--bmp-line);
+  cursor: pointer;
+}
+
+.layer-toggle:hover {
+  border-color: var(--bmp-gold);
+}
