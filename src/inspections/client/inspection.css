@@ -1,0 +1,288 @@
+/*
+ * Inspection form. UMBC black and gold, with large touch targets and high
+ * contrast so it reads outdoors on a tablet (SRS 7.1.5). Colours that are not
+ * UMBC's come from the page variables in src/index.css, so dark mode follows.
+ */
+.insp-form {
+  --insp-gold: #fdb515;
+  --insp-black: #000;
+  --insp-pass: #1b7f3b;
+  --insp-fail: #c8102e;
+
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--text-h);
+  text-align: left;
+}
+
+.insp-title {
+  margin: 0 0 16px;
+  padding-bottom: 8px;
+  border-bottom: 4px solid var(--insp-gold);
+  font-size: 1.4rem;
+}
+
+.insp-section {
+  margin: 0 0 20px;
+  padding: 12px 16px 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.insp-section-title {
+  padding: 2px 10px;
+  border-radius: 4px;
+  background: var(--insp-black);
+  color: var(--insp-gold);
+  font-weight: 700;
+}
+
+.insp-field {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.insp-field:last-child {
+  border-bottom: none;
+}
+
+.insp-label {
+  display: block;
+  font-weight: 600;
+}
+
+.insp-required {
+  color: var(--insp-fail);
+}
+
+.insp-help {
+  margin: 4px 0 8px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.insp-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.insp-input:focus-visible,
+.insp-choice:focus-visible,
+.insp-button:focus-visible {
+  outline: 3px solid var(--insp-gold);
+  outline-offset: 2px;
+}
+
+.insp-textarea {
+  resize: vertical;
+}
+
+.insp-number {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+}
+
+.insp-unit {
+  margin-top: 6px;
+  font-weight: 600;
+}
+
+.insp-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.insp-choice {
+  min-width: 88px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.insp-choice[aria-pressed='true'] {
+  border-color: var(--insp-black);
+  background: var(--insp-gold);
+  color: var(--insp-black);
+}
+
+.insp-choice--pass[aria-pressed='true'] {
+  border-color: var(--insp-pass);
+  background: var(--insp-pass);
+  color: #fff;
+}
+
+.insp-choice--fail[aria-pressed='true'] {
+  border-color: var(--insp-fail);
+  background: var(--insp-fail);
+  color: #fff;
+}
+
+.insp-checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+
+.insp-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.insp-check input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--insp-gold);
+}
+
+.insp-remedial {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--insp-fail);
+  background: var(--code-bg);
+  font-size: 0.9rem;
+}
+
+.insp-error {
+  margin: 6px 0 0;
+  color: var(--insp-fail);
+  font-weight: 600;
+}
+
+.insp-field--error .insp-input,
+.insp-field--error .insp-choice {
+  border-color: var(--insp-fail);
+}
+
+.insp-empty {
+  font-style: italic;
+}
+
+.insp-form--broken {
+  border: 2px solid var(--insp-fail);
+  border-radius: 8px;
+}
+
+.insp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.insp-button {
+  min-height: 48px;
+  padding: 10px 20px;
+  border: 2px solid var(--insp-black);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-h);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.insp-button--primary {
+  background: var(--insp-gold);
+  color: var(--insp-black);
+}
+
+.insp-button:disabled,
+.insp-choice:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The inspection panel: facility header, details and the form. */
+.insp-panel {
+  margin: 16px 0;
+  padding: 0 16px 16px;
+  border-top: 6px solid #fdb515;
+  color: var(--text-h);
+  text-align: left;
+  scroll-margin-top: 8px;
+}
+
+.insp-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 760px;
+  margin: 16px auto 8px;
+}
+
+.insp-panel-header h2 {
+  margin: 0;
+}
+
+.insp-facility {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 16px;
+  max-width: 760px;
+  margin: 0 auto 8px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--code-bg);
+}
+
+.insp-facility dt {
+  color: var(--text);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.insp-facility dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.insp-status {
+  padding: 2px 8px;
+  border-radius: 4px;
+  color: #fff;
+  font-weight: 700;
+}
+
+.insp-status--compliant {
+  background: #1b7f3b;
+}
+
+.insp-status--non-compliant {
+  background: #c8102e;
+}
+
+.insp-result p + p {
+  margin-top: 8px;
+}
+
+.insp-categories {
+  max-width: 760px;
+  margin: 0 auto 8px;
+  padding: 0 16px;
+}
