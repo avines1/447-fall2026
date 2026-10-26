@@ -7,13 +7,18 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "seed:templates": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/scripts/seed-templates.ts",
+    "test:server": "tsx --test src/server/*.test.ts src/server/**/*.test.ts",
+    "pdf:sample": "tsx src/server/scripts/sample-pdf.ts"
   },
   "dependencies": {
     "@auth0/auth0-react": "^2.28.2",
     "box-node-sdk": "10.17.0",
     "hono": "^4.13.8",
     "leaflet": "^1.9.4",
+    "pdf-lib": "^1.17.1",
+    "postgres": "^3.4.9",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-leaflet": "^5.0.0",

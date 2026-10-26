@@ -34,6 +34,9 @@ export const DETAIL_FIELD_IDS = {
   type: 'inspection_type',
 } as const
 
+/** Id of the section withInspectionDetails puts in front of every template. */
+export const DETAILS_SECTION_ID = 'inspection_details'
+
 export const INSPECTION_TYPES = [
   { value: 'routine', label: 'Routine' },
   { value: 'follow-up', label: 'Follow-up' },
@@ -58,7 +61,7 @@ export function withInspectionDetails(formFields: unknown): unknown {
     ...raw,
     sections: [
       {
-        id: 'inspection_details',
+        id: DETAILS_SECTION_ID,
         title: 'Inspection details',
         fields: [
           { id: DETAIL_FIELD_IDS.date, type: 'date', label: 'Inspection date', required: true },

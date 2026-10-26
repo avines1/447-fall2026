@@ -64,6 +64,7 @@ CREATE TABLE inspection (
     compliance_status  TEXT NOT NULL
                        CHECK (compliance_status IN ('compliant', 'non-compliant')),
     notes              TEXT,
+    responses          JSONB NOT NULL DEFAULT '{}'::jsonb,  -- checklist answers keyed by form field id
     box_file_id        TEXT                       -- reference only; PDF lives in Box
 );
 CREATE INDEX idx_inspection_facility  ON inspection (facility_id, inspection_date DESC);

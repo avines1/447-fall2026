@@ -147,7 +147,7 @@ What the generator does:
 | Data | Stored in | Notes |
 | --- | --- | --- |
 | BMP details (name, type, outfall, drainage area, location) | PostgreSQL `facility`, `facility_type` | Seeded from the spreadsheet, edited by admins through the API |
-| Inspection record (who, when, status, notes) | PostgreSQL `inspection` | Never edited or deleted after submission |
+| Inspection record (who, when, status, notes, checklist answers) | PostgreSQL `inspection` | Answers are in `responses` (JSONB, keyed by form field id). Never edited or deleted after submission |
 | Completed inspection form | Box (PDF) | Referenced by `inspection.box_file_id` |
 | Photos | Box | Referenced by `attachment.box_file_id` |
 | Form definitions | PostgreSQL `inspection_template.form_fields` | JSONB, used to render forms dynamically |
@@ -189,6 +189,7 @@ erDiagram
         text inspection_type
         text compliance_status
         text notes
+        jsonb responses
         text box_file_id
     }
     ALERT {

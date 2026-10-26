@@ -25,3 +25,6 @@ dist-ssr
 
 # env
 .env
+
+# sample inspection PDFs (pnpm pdf:sample)
+sample-reports/
