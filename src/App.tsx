@@ -1,3 +1,4 @@
+import "./App.css"
 import { useState } from 'react'
 import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
@@ -59,10 +60,14 @@ function App() {
 
   if(!signedIn) {
     return (
-      <main className="login-screen">
-        <button onClick={() => loginWithRedirect()}>EXISTING USER</button>
-        <button onClick={signup}>NEW USER</button>
-      </main>
+      <div className="login-screen">
+        <div className="login-content">
+          <h1>Log In with UMBC Account to View Map</h1>
+
+          <button className="login-button" onClick={() => loginWithRedirect()}>RETURNING USER</button>
+          <button className="login-button" onClick={signup}>FIRST TIME USER</button>
+        </div>
+      </div>
     );
   }
 
