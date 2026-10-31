@@ -18,3 +18,20 @@ export function uniqueBmpIds(records: BMP[]): BMP[] {
     return id === b.id ? b : { ...b, id }
   })
 }
+
+/**
+ * The MS4 BMP ID column is empty for every row of the campus list, but
+ * facility.bmp_number must be present and unique. Until the real IDs arrive, a
+ * facility is keyed by this prefix plus its map id, which keeps the map and the
+ * database joined without passing a made-up value off as an MS4 ID.
+ */
+const UNASSIGNED_BMP_PREFIX = 'UNASSIGNED-'
+
+/** facility.bmp_number for a record that has been through uniqueBmpIds. */
+export function facilityKey(b: BMP): string {
+  return b.ms4BMPId.trim() || `${UNASSIGNED_BMP_PREFIX}${b.id}`
+}
+
+export function isUnassignedBmpNumber(bmpNumber: string): boolean {
+  return bmpNumber.startsWith(UNASSIGNED_BMP_PREFIX)
+}

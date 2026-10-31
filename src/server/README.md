@@ -21,22 +21,27 @@ and Box.
    WORK_CONTROL_EMAIL=workcontrol@example.edu   # who failed-inspection alerts go to
    ```
 
-3. Load the inspection templates and the dev user:
+3. Load the inspection templates, the dev user and the facilities:
 
    ```sh
    pnpm seed:templates --dev-user
+   pnpm seed:facilities
    ```
 
 4. `pnpm dev`. `.env` and `.env.local` are passed to the API at startup, so
    restart it after changing them.
 
-Facilities are not seeded yet (the spreadsheet generator in the main README
-does not exist yet). Insert one by hand to try the endpoint:
+`seed:facilities` loads `public/mapping/bmp_data.json` and is safe to re-run:
+a facility that already exists is left alone, so edits are not overwritten.
 
-```sql
-INSERT INTO facility (type_id, bmp_number, bmp_name)
-SELECT type_id, 'UMBC15BMP0038', 'Test MBR' FROM facility_type WHERE type_name = 'Micro-Bioretention';
-```
+- `bmp_number` must be unique, but the MS4 BMP ID is empty on every row of that
+  file. Those facilities get `UNASSIGNED-<map id>`, which also joins them to the
+  map (`facilityKey` in `src/mapping/shared/dataset.ts`). The report leaves such
+  a value out instead of printing it as an MS4 ID.
+- A row with no name or facility type cannot be stored. It is skipped and
+  listed in the output (today, one row: `02-SF-0009-01`).
+- The file spells Non-Rooftop Disconnection three ways; they share one
+  `facility_type`.
 
 ## Who is signed in
 
@@ -51,6 +56,17 @@ session themselves.
   Auth0 token on the server is not built yet; it plugs in at the `TODO(auth)`
   in `auth.ts`. The browser will need to request an Auth0 access token for an
   API audience and send it as `Authorization: Bearer …`.
+
+## Facilities
+
+All three routes need a signed-in, active user (`401` / `403`, as below). An id
+that is not a positive integer gets `400`; an unknown one gets `404`.
+
+| route | returns |
+| --- | --- |
+| `GET /api/facilities` | `facilities`: every facility with `facility_id`, `bmp_number`, `bmp_name`, `type_name`, `latitude`, `longitude`. Coordinates are null when unknown, so the map draws no pin for those. |
+| `GET /api/facilities/:id` | The facility's details, plus `inspections`, newest first: `inspection_id`, `inspection_date`, `inspection_type`, `compliance_status`, `category`, `inspector_name`, `has_report`. |
+| `GET /api/facilities/:id/template` | `templates` for the facility's type: `template_id`, `category`, `form_fields`. Empty when the type has no form. |
 
 ## POST /api/inspections
 

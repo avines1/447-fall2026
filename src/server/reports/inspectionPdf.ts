@@ -4,6 +4,7 @@ import { allFields, failedFields } from "../../inspections/shared/formFields";
 import type { FieldValue, FormDefinition, FormField, FormValues } from "../../inspections/shared/formFields";
 import { DETAILS_SECTION_ID, INSPECTION_TYPES } from "../../inspections/shared/inspection";
 import { CATEGORY_LABELS } from "../../inspections/shared/templates";
+import { isUnassignedBmpNumber } from "../../mapping/shared/dataset";
 
 /**
  * The inspection report PDF: what is stored in Box as the record of a
@@ -119,6 +120,9 @@ function formatTimestamp(at: Date): string {
 
 const present = (v: string | null | undefined) => (v && v.trim() ? v.trim() : "");
 
+/** A facility's MS4 BMP ID, or "" when bmp_number only holds a placeholder. */
+const ms4Id = (bmpNumber: string) => (isUnassignedBmpNumber(bmpNumber) ? "" : bmpNumber);
+
 /** Decide what the report says. Pure: no PDF, no I/O. */
 export function buildInspectionReport(input: InspectionReportInput): InspectionReport {
   const { form, answers, facility } = input;
@@ -133,7 +137,7 @@ export function buildInspectionReport(input: InspectionReportInput): InspectionR
 
   const details: [string, string][] = [
     ["Facility", facility.bmp_name],
-    ["MS4 BMP ID", facility.bmp_number],
+    ["MS4 BMP ID", ms4Id(facility.bmp_number)],
     ["Facility type", facility.type_name],
     ["Asset tag", present(facility.asset_tag)],
     ["Outfall / drainage area", outfall],
@@ -327,11 +331,11 @@ export async function renderInspectionPdf(input: InspectionReportInput): Promise
     bold: await doc.embedFont(StandardFonts.HelveticaBold),
     italic: await doc.embedFont(StandardFonts.HelveticaOblique),
   };
-  const facilityName = input.facility.bmp_name || input.facility.bmp_number;
+  const facilityName = input.facility.bmp_name || ms4Id(input.facility.bmp_number);
   const runningTitle = `${report.title} | ${facilityName} | ${input.inspectionDate}`;
 
   doc.setTitle(`${report.title}: ${facilityName}, ${input.inspectionDate}`);
-  doc.setSubject(`Stormwater BMP inspection of ${input.facility.bmp_number || facilityName}`);
+  doc.setSubject(`Stormwater BMP inspection of ${ms4Id(input.facility.bmp_number) || facilityName}`);
   doc.setAuthor(input.inspector.name);
   doc.setCreator("UMBC Stormwater Management Interactive Map");
   doc.setProducer("UMBC Stormwater Management Interactive Map");

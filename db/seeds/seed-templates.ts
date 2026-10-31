@@ -9,8 +9,8 @@
  * inspections point at it. To change a template that is already in use, add a
  * new row instead.
  */
-import { getSql } from "../db";
-import { TEMPLATES_BY_TYPE } from "../../inspections/shared/templates";
+import { getSql } from "../../src/server/db";
+import { TEMPLATES_BY_TYPE } from "../../src/inspections/shared/templates";
 
 const sql = getSql();
 const counts = { types: 0, added: 0, kept: 0 };

@@ -71,6 +71,11 @@ describe("buildInspectionReport", () => {
     assert.equal(detail(buildInspectionReport(input({ inspectionId: 7 })), "Inspection #"), "7");
   });
 
+  test("a placeholder bmp_number is not printed as an MS4 ID", () => {
+    const report = buildInspectionReport(input({ facility: { bmp_name: "X", bmp_number: "UNASSIGNED-3#2", type_name: "T" } }));
+    assert.equal(detail(report, "MS4 BMP ID"), "—");
+  });
+
   test("0,0 or missing coordinates are not a location", () => {
     const report = buildInspectionReport(input({ facility: { bmp_name: "X", bmp_number: "", type_name: "T", latitude: 0, longitude: 0 } }));
     assert.equal(detail(report, "Location"), "—");

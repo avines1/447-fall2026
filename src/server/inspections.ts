@@ -60,7 +60,7 @@ function checkDate(date: string): string | null {
   return null;
 }
 
-const problem = (c: Context, status: 400 | 401 | 403 | 404 | 422 | 500, error: string, fields?: Record<string, string>) =>
+export const problem = (c: Context, status: 400 | 401 | 403 | 404 | 422 | 500, error: string, fields?: Record<string, string>) =>
   c.json(fields ? { error, fields } : { error }, status);
 
 /**

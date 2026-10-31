@@ -8,8 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "seed:templates": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/scripts/seed-templates.ts",
-    "test:server": "tsx --test src/server/*.test.ts src/server/**/*.test.ts",
+    "seed:templates": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local db/seeds/seed-templates.ts",
+    "seed:facilities": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local db/seeds/seed-facilities.ts",
+    "test:server": "tsx --test src/server/*.test.ts src/server/**/*.test.ts db/seeds/*.test.ts",
     "pdf:sample": "tsx src/server/scripts/sample-pdf.ts"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { getSql } from './db'
 import { defaultResolveUser } from './auth'
+import { createFacilityRoutes } from './facilities'
 import { createInspectionRoutes } from './inspections'
 
 const app = new Hono()
@@ -9,6 +10,11 @@ const app = new Hono()
 app.get('/api/hello', (c) => {
   return c.json({ message: 'Hello from Hono!' })
 })
+
+app.route('/api/facilities', createFacilityRoutes({
+  getSql,
+  resolveUser: defaultResolveUser(getSql),
+}))
 
 app.route('/api/inspections', createInspectionRoutes({
   getSql,

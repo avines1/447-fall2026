@@ -123,30 +123,24 @@ Why it is ordered this way:
 
 ### 4. Loading the initial BMP data
 
-The BMP list comes from the spreadsheet UMBC provided, converted into SQL by a script.
+Seeding is done by the scripts in `db/seeds`, and both are safe to re-run because they leave existing rows alone.
 
-```mermaid
-flowchart LR
-    XLS["UMBC BMP spreadsheet<br/>(Excel)"] -- "export" --> CSV["db/seeds/bmps.csv"]
-    CSV --> GEN["generate_seed.mjs"]
-    GEN --> SQL["db/seeds/seed.sql"]
-    SQL -- "psql" --> DB[("PostgreSQL<br/>facility_type, facility")]
-    GEN -. "summary" .-> REPORT["Console report:<br/>skipped, merged,<br/>repaired rows"]
-```
+- **`pnpm seed:templates`** loads the facility types that have a form, and their inspection templates.
+- **`pnpm seed:facilities`** loads `public/mapping/bmp_data.json` into `facility_type` and `facility`.
 
-What the generator does:
+What the facility seed does:
 
-- **One facility per MS4 BMP ID.** The sheet has one row per permit or project, so several rows can describe the same BMP. They are merged, and the project names are collected into `description`.
-- **The pin comes from the first row with coordinates.** Some MS4 IDs cover devices at several locations (for example `UMBC15BMP0038` covers 15 micro-bioretentions). Only one pin is kept per ID.
-- **Coordinates are latitude first**, even though the sheet's header says "Longitude, Latitude". Values outside the campus area are rejected, and the one comma-for-decimal typo is repaired.
+- **`bmp_number` is the MS4 BMP ID when there is one.** The file has none today, so each facility gets a marked `UNASSIGNED-<map id>` value, which also joins it to its map pin.
 - **BMPs with no coordinates are still added**, with NULL latitude and longitude.
-- Re-running is safe: existing facility types and BMP numbers are left alone.
+- **A row with no name or facility type is skipped** and listed in the output.
+
+UMBC's original spreadsheet has the real MS4 BMP IDs, but it is not in this repository. See `src/server/README.md` for details.
 
 ## Where data lives
 
 | Data | Stored in | Notes |
 | --- | --- | --- |
-| BMP details (name, type, outfall, drainage area, location) | PostgreSQL `facility`, `facility_type` | Seeded from the spreadsheet, edited by admins through the API |
+| BMP details (name, type, outfall, drainage area, location) | PostgreSQL `facility`, `facility_type` | Seeded from `bmp_data.json`, edited by admins through the API |
 | Inspection record (who, when, status, notes, checklist answers) | PostgreSQL `inspection` | Answers are in `responses` (JSONB, keyed by form field id). Never edited or deleted after submission |
 | Completed inspection form | Box (PDF) | Referenced by `inspection.box_file_id` |
 | Photos | Box | Referenced by `attachment.box_file_id` |
