@@ -12,12 +12,38 @@ import {
 } from "../inspections/shared/formFields";
 import type { FormValues } from "../inspections/shared/formFields";
 import { DETAIL_FIELD_IDS, withInspectionDetails } from "../inspections/shared/inspection";
+import { renderInspectionPdf } from "./reports/inspectionPdf";
+import type { ReportFacility } from "./reports/inspectionPdf";
+
+/** Where inspection reports are kept; BoxStorageService in the running app. */
+export interface ReportStorage {
+  uploadBuffer(data: Buffer, fileName: string): Promise<{ id: string }>;
+}
 
 export interface InspectionRouteDeps {
   getSql: () => Sql;
   resolveUser: ResolveUser;
   /** Where failed-inspection alerts go (Work Control). */
   workControlEmail: string | undefined;
+  /** Throws when storage is not configured. */
+  getStorage: () => ReportStorage;
+  /** How long to wait for an upload before giving up. */
+  uploadTimeoutMs?: number;
+}
+
+const DEFAULT_UPLOAD_TIMEOUT_MS = 30_000;
+
+/** Reject if the work takes too long, so an inspector is not left waiting on Box. */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The body of POST /api/inspections. */
@@ -60,7 +86,7 @@ function checkDate(date: string): string | null {
   return null;
 }
 
-export const problem = (c: Context, status: 400 | 401 | 403 | 404 | 422 | 500, error: string, fields?: Record<string, string>) =>
+export const problem = (c: Context, status: 400 | 401 | 403 | 404 | 422 | 500 | 502, error: string, fields?: Record<string, string>) =>
   c.json(fields ? { error, fields } : { error }, status);
 
 /**
@@ -69,11 +95,15 @@ export const problem = (c: Context, status: 400 | 401 | 403 | 404 | 422 | 500, e
  * The inspector is whoever is signed in, never a field in the body. The
  * template is re-read from the database and the answers re-validated against
  * it, and compliance_status is computed here; anything the client sends for it
- * is ignored. The inspection and, when it failed, its pending alert are written
- * in one transaction, so a failed inspection is never stored without its alert.
+ * is ignored.
  *
- * Not yet: the PDF and its Box upload (UFW-45..49) and the Work Control email.
- * box_file_id stays NULL and the alert stays 'pending' until those exist.
+ * The report goes to Box first, so no row ever points at a missing file: if the
+ * upload fails, nothing is stored and the inspector can retry. The inspection
+ * id is reserved beforehand so the PDF can print it and its file name is unique.
+ * The inspection and, when it failed, its pending alert are then written in one
+ * transaction, so a failed inspection is never stored without its alert.
+ *
+ * Not yet: the Work Control email. The alert stays 'pending' until that exists.
  */
 export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
   const app = new Hono();
@@ -95,13 +125,17 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
 
     const sql = deps.getSql();
 
-    const [facility] = await sql<{ facility_id: number; type_id: number }[]>`
-      SELECT facility_id, type_id FROM facility WHERE facility_id = ${body.facility_id}
+    const [facility] = await sql<(ReportFacility & { facility_id: number; type_id: number })[]>`
+      SELECT f.facility_id, f.type_id, f.bmp_name, f.bmp_number, t.type_name, f.asset_tag,
+             f.outfall_point, f.drainage_area_code, f.latitude, f.longitude
+      FROM facility f
+      JOIN facility_type t USING (type_id)
+      WHERE f.facility_id = ${body.facility_id}
     `;
     if (!facility) return problem(c, 404, `Facility ${body.facility_id} not found`);
 
-    const [template] = await sql<{ template_id: number; type_id: number; form_fields: unknown }[]>`
-      SELECT template_id, type_id, form_fields FROM inspection_template WHERE template_id = ${body.template_id}
+    const [template] = await sql<{ template_id: number; type_id: number; category: string; form_fields: unknown }[]>`
+      SELECT template_id, type_id, category, form_fields FROM inspection_template WHERE template_id = ${body.template_id}
     `;
     if (!template) return problem(c, 404, `Template ${body.template_id} not found`);
     if (template.type_id !== facility.type_id) {
@@ -144,34 +178,69 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
     const { [DETAIL_FIELD_IDS.date]: _date, [DETAIL_FIELD_IDS.type]: _type, ...responses } = values;
     const notes = typeof responses.notes === "string" ? responses.notes : null;
 
-    const saved = await sql.begin(async (tx) => {
-      const [inspection] = await tx<{ inspection_id: number }[]>`
-        INSERT INTO inspection
-          (facility_id, template_id, inspector_id, inspection_date, inspection_type, compliance_status, notes, responses)
-        VALUES
-          (${facility.facility_id}, ${template.template_id}, ${user.user_id}, ${body.inspection_date},
-           ${body.inspection_type}, ${complianceStatus}, ${notes}, ${tx.json(responses as postgresJson)})
-        RETURNING inspection_id
-      `;
-      let alertId: number | null = null;
-      if (complianceStatus === "non-compliant") {
+    const [{ id: inspectionId }] = await sql<{ id: number }[]>`
+      SELECT nextval(pg_get_serial_sequence('inspection', 'inspection_id'))::int AS id
+    `;
+
+    let boxFileId: string;
+    try {
+      const pdf = await renderInspectionPdf({
+        form,
+        answers: values,
+        facility,
+        inspector: { name: user.name, email: user.email },
+        inspectionDate: body.inspection_date,
+        inspectionType: body.inspection_type,
+        category: template.category,
+        templateId: template.template_id,
+        submittedAt: new Date(),
+        inspectionId,
+      });
+      const fileName = `inspection-${inspectionId}-${body.inspection_date}.pdf`;
+      const stored = await withTimeout(
+        deps.getStorage().uploadBuffer(Buffer.from(pdf), fileName),
+        deps.uploadTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS,
+      );
+      boxFileId = stored.id;
+    } catch (err) {
+      console.error(`Inspection report upload failed for facility ${facility.facility_id}:`, err);
+      return problem(c, 502, "The inspection report could not be saved to Box, so nothing was recorded. Please try again.");
+    }
+
+    let alertId: number | null = null;
+    try {
+      alertId = await sql.begin(async (tx) => {
+        await tx`
+          INSERT INTO inspection
+            (inspection_id, facility_id, template_id, inspector_id, inspection_date, inspection_type,
+             compliance_status, notes, responses, box_file_id)
+          OVERRIDING SYSTEM VALUE
+          VALUES
+            (${inspectionId}, ${facility.facility_id}, ${template.template_id}, ${user.user_id}, ${body.inspection_date},
+             ${body.inspection_type}, ${complianceStatus}, ${notes}, ${tx.json(responses as postgresJson)}, ${boxFileId})
+        `;
+        if (complianceStatus !== "non-compliant") return null;
         const [alert] = await tx<{ alert_id: number }[]>`
           INSERT INTO alert (inspection_id, recipient_email)
-          VALUES (${inspection.inspection_id}, ${deps.workControlEmail!})
+          VALUES (${inspectionId}, ${deps.workControlEmail!})
           RETURNING alert_id
         `;
-        alertId = alert.alert_id;
-      }
-      return { inspectionId: inspection.inspection_id, alertId };
-    });
+        return alert.alert_id;
+      });
+    } catch (err) {
+      // The file is in Box with no row pointing at it, so say which one.
+      console.error(`Inspection ${inspectionId} was not saved; Box file ${boxFileId} is orphaned:`, err);
+      return problem(c, 500, "The inspection could not be saved. Please try again.");
+    }
 
-    c.header("Location", `/api/inspections/${saved.inspectionId}`);
+    c.header("Location", `/api/inspections/${inspectionId}`);
     return c.json(
       {
-        inspection_id: saved.inspectionId,
+        inspection_id: inspectionId,
         compliance_status: complianceStatus,
         failed_items: failed.map((f) => ({ id: f.id, label: f.label })),
-        alert_id: saved.alertId,
+        alert_id: alertId,
+        box_file_id: boxFileId,
       },
       201,
     );

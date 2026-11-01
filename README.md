@@ -1,4 +1,33 @@
-# UMBC Stormwater Management Interactive Map: Architecture
+# UMBC Stormwater Management Interactive Map
+
+## Getting started
+
+You need Node.js (tested with 24), pnpm, and Docker (for PostgreSQL).
+
+```sh
+pnpm install
+cp .env.example .env
+pnpm dev
+```
+
+The app opens at the address Vite prints. The map works with no further setup,
+because it reads `public/mapping`. To skip the Auth0 login screen while
+developing, put `VITE_SKIP_AUTH=true` in `.env.local`. Production builds ignore
+it.
+
+The API needs PostgreSQL and the seed data: follow
+[the server's local setup](src/server/README.md#local-setup).
+
+| command | use |
+| --- | --- |
+| `pnpm dev` | Run the app and API together. |
+| `pnpm build` | Type-check and build for production. |
+| `pnpm lint` | Run oxlint. |
+| `pnpm test:server` | Run the server tests (see [Tests](src/server/README.md#tests)). |
+| `pnpm seed:templates`, `pnpm seed:facilities` | Load the seed data. Safe to re-run. |
+| `pnpm pdf:sample` | Write sample inspection PDFs to `sample-reports/`. |
+
+## Architecture
 
 How the pieces fit together and how data moves between them.
 

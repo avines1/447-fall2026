@@ -2,9 +2,14 @@ import { Hono } from 'hono'
 import { getSql } from './db'
 import { defaultResolveUser } from './auth'
 import { createFacilityRoutes } from './facilities'
+import { BoxStorageService } from './box_storage_service'
 import { createInspectionRoutes } from './inspections'
 
 const app = new Hono()
+
+// Built on first use, so the app still starts on a machine with no Box settings.
+let box: BoxStorageService | undefined
+const getStorage = () => (box ??= BoxStorageService.fromEnv(process.env))
 
 // Example API route
 app.get('/api/hello', (c) => {
@@ -20,6 +25,7 @@ app.route('/api/inspections', createInspectionRoutes({
   getSql,
   resolveUser: defaultResolveUser(getSql),
   workControlEmail: process.env.WORK_CONTROL_EMAIL,
+  getStorage,
 }))
 
 export default app

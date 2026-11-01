@@ -14,12 +14,10 @@ and Box.
    docker exec -i stormwater-pg psql -U postgres -d stormwater -v ON_ERROR_STOP=1 < db/schema.sql
    ```
 
-2. Add to `.env` (git-ignored):
-
-   ```sh
-   DATABASE_URL=postgres://postgres:dev@127.0.0.1:5433/stormwater
-   WORK_CONTROL_EMAIL=workcontrol@example.edu   # who failed-inspection alerts go to
-   ```
+2. Copy `.env.example` to `.env` (git-ignored) and fill it in. `DATABASE_URL`
+   is already right for the container above. Saving an inspection also needs
+   `WORK_CONTROL_EMAIL` and the Box settings; see
+   [Storing reports in Box](#storing-reports-in-box).
 
 3. Load the inspection templates, the dev user and the facilities:
 
@@ -97,23 +95,48 @@ What the server does:
    in the future, and no unknown fields.
 4. Computes `compliance_status`. Any `compliance_status` the client sends is
    ignored.
-5. In one transaction, inserts the inspection (answers go in
-   `inspection.responses`, and the `notes` answer also goes in
+5. Reserves the inspection id, renders the report PDF, and uploads it to Box as
+   `inspection-<id>-<date>.pdf`. If that fails, it stops here.
+6. In one transaction, inserts the inspection with its `box_file_id` (answers go
+   in `inspection.responses`, and the `notes` answer also goes in
    `inspection.notes`). When the inspection is non-compliant, it also inserts a
    `pending` alert to `WORK_CONTROL_EMAIL`.
 
 | status | when |
 | --- | --- |
-| `201` | Saved. Body: `inspection_id`, `compliance_status`, `failed_items`, `alert_id` (null when compliant). `Location: /api/inspections/:id`. |
+| `201` | Saved. Body: `inspection_id`, `compliance_status`, `failed_items`, `alert_id` (null when compliant), `box_file_id`. `Location: /api/inspections/:id`. |
 | `400` | Not JSON, over 256 KB, or the wrong shape. `fields` says which. |
 | `401` / `403` | Not signed in / account deactivated. |
 | `404` | Facility or template does not exist. |
 | `422` | The template is for another facility type, or the answers fail validation. `fields` maps each problem to a message, e.g. `"answers.debris_trash": "This field is required."` |
-| `500` | The stored template is invalid, or a failed inspection arrives while `WORK_CONTROL_EMAIL` is unset (it is refused rather than saved without its alert). |
+| `500` | The stored template is invalid, a failed inspection arrives while `WORK_CONTROL_EMAIL` is unset (it is refused rather than saved without its alert), or the database write failed after the upload. |
+| `502` | The report could not be stored in Box: the upload failed, took over 30 seconds, or Box is not configured. Nothing is saved, so the inspector can retry. The cause is in the server log. |
 
-Not done yet: generating the PDF and uploading it to Box (UFW-45 to 49), so
-`box_file_id` stays NULL. Sending the Work Control email is also not done, so
-alerts stay `pending`.
+Not done yet: sending the Work Control email, so alerts stay `pending`.
+
+## Storing reports in Box
+
+The report is uploaded before the inspection row is written, so a row never
+points at a missing file, and a failed upload leaves nothing behind but a gap in
+the inspection ids. If the database write fails after the upload, the file stays
+in Box with no row. The server logs its Box file id as `orphaned`, and it can be
+deleted by hand.
+
+Set these in `.env`:
+
+| variable | use |
+| --- | --- |
+| `BOX_FOLDER_ID` | Folder the reports go in. |
+| `BOX_CLIENT_ID`, `BOX_CLIENT_SECRET` | The Box app, for server authentication. |
+| `BOX_USER_ID` or `BOX_ENTERPRISE_ID` | Who the app acts as. |
+| `BOX_DEVELOPER_TOKEN` | For local testing only. It lasts 60 minutes and **overrides the client settings** while set, so delete it or replace it when it expires, or every upload fails with a 401 in the server log. |
+
+Restart `pnpm dev` after changing these. To check them without submitting an
+inspection (this leaves the file in the Box folder):
+
+```sh
+pnpm exec tsx --env-file=.env src/server/scripts/upload-demo.ts <path-to-file>
+```
 
 ## Inspection report PDF
 
@@ -135,9 +158,8 @@ It uses the PDF standard fonts, so nothing is bundled. Characters those fonts
 cannot draw (emoji, most non-Latin scripts) print as `?`; accented Latin
 letters are fine.
 
-The input has no inspection number unless one is passed. The PDF is made
-before the inspection row is written (Box first, then the database), so the
-upload step (UFW-47) has to reserve the id first if the PDF should show it.
+The input has no inspection number unless one is passed. The endpoint reserves
+the id before making the PDF, so the stored report always shows it.
 
 To look at sample output without a database:
 

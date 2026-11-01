@@ -4,7 +4,7 @@ import { BoxStorageService } from "../box_storage_service";
 
 const filePath = process.argv[2];
 if (!filePath) {
-  console.error("Usage: pnpm tsx --env-file=.env src/server/scripts/upload-demo.ts <path-to-file>");
+  console.error("Usage: pnpm exec tsx --env-file=.env src/server/scripts/upload-demo.ts <path-to-file>");
   process.exit(1);
 }
 

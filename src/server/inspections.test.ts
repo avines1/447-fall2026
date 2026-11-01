@@ -12,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import { Hono } from "hono";
 import postgres from "postgres";
 import { createInspectionRoutes } from "./inspections";
+import type { ReportStorage } from "./inspections";
 import { TEMPLATES_BY_TYPE } from "../inspections/shared/templates";
 import type { AppUser } from "./auth";
 
@@ -24,6 +25,15 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
   let app: Hono;
   const ids = { facility: 0, otherFacility: 0, template: 0 };
   const users: Record<string, AppUser> = {};
+  const uploads: { data: Buffer; fileName: string }[] = [];
+  // What the next upload does. Tests that change it put it back.
+  let storage: () => ReportStorage;
+  const workingStorage = (): ReportStorage => ({
+    uploadBuffer: async (data, fileName) => {
+      uploads.push({ data, fileName });
+      return { id: `box-${uploads.length}` };
+    },
+  });
 
   before(async () => {
     const admin = postgres(url!, { onnotice: () => {} });
@@ -52,12 +62,17 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
         RETURNING user_id, name, email, role, is_active`;
       users[key] = user;
     }
+    // Signed in, but not in app_user, so the inspection insert fails.
+    users.ghost = { ...users.active, user_id: 999999 };
 
+    storage = workingStorage;
     app = new Hono().route("/api/inspections", createInspectionRoutes({
       getSql: () => sql,
       // Tests pick the signed-in user with a header; no header = signed out.
       resolveUser: async (c) => users[c.req.header("x-test-user") ?? ""] ?? null,
       workControlEmail: WORK_CONTROL,
+      getStorage: () => storage(),
+      uploadTimeoutMs: 50,
     }));
   });
 
@@ -105,7 +120,71 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     assert.equal(row.notes, "All good");
     assert.equal(row.responses.debris_trash, "pass");
     assert.equal(row.responses.inspection_date, undefined, "details are columns, not responses");
-    assert.equal(row.box_file_id, null);
+    assert.equal(row.box_file_id, json.box_file_id);
+  });
+
+  test("stores the report in Box before the row, under the inspection's own id", async () => {
+    const res = await post(body());
+    const json = await res.json();
+    const upload = uploads.at(-1)!;
+    assert.equal(json.box_file_id, `box-${uploads.length}`);
+    assert.equal(upload.fileName, `inspection-${json.inspection_id}-${body().inspection_date}.pdf`);
+    assert.equal(upload.data.subarray(0, 5).toString(), "%PDF-");
+  });
+
+  test("reserved ids keep rising, and a failed upload only leaves a gap", async () => {
+    const first = (await (await post(body())).json()).inspection_id;
+    storage = () => ({ uploadBuffer: () => Promise.reject(new Error("Box is down")) });
+    await post(body());
+    storage = workingStorage;
+    const second = (await (await post(body())).json()).inspection_id;
+    assert.equal(second, first + 2);
+  });
+
+  const count = async () => {
+    const [row] = await sql`SELECT (SELECT count(*) FROM inspection)::int AS inspections, (SELECT count(*) FROM alert)::int AS alerts`;
+    return row;
+  };
+
+  const failing = () => body({ answers: { ...allPass, mulch_layer: "fail" } });
+
+  for (const [name, broken] of [
+    ["the upload fails", () => ({ uploadBuffer: () => Promise.reject(new Error("Box is down")) })],
+    ["Box is not configured", () => { throw new Error("BoxStorageService requires clientId and clientSecret"); }],
+    ["the upload hangs", () => ({ uploadBuffer: () => new Promise<never>(() => {}) })],
+  ] as [string, () => ReportStorage][]) {
+    test(`502 and nothing stored when ${name}`, async () => {
+      const before = await count();
+      storage = broken;
+      const res = await post(failing());
+      storage = workingStorage;
+      assert.equal(res.status, 502);
+      assert.match((await res.json()).error, /nothing was recorded/);
+      assert.deepEqual(await count(), before);
+    });
+  }
+
+  test("retrying after a failed upload works", async () => {
+    storage = () => ({ uploadBuffer: () => Promise.reject(new Error("Box is down")) });
+    const res = await post(failing());
+    storage = workingStorage;
+    assert.equal(res.status, 502);
+    assert.equal((await post(failing())).status, 201);
+  });
+
+  test("500 and nothing stored when the database write fails after the upload", async () => {
+    const before = await count();
+    const uploaded = uploads.length;
+    const res = await post(failing(), "ghost");
+    assert.equal(res.status, 500);
+    assert.equal(uploads.length, uploaded + 1);
+    assert.deepEqual(await count(), before);
+  });
+
+  test("an invalid inspection never reaches Box", async () => {
+    const uploaded = uploads.length;
+    assert.equal((await post(body({ answers: {} }))).status, 422);
+    assert.equal(uploads.length, uploaded);
   });
 
   test("a Fail makes it non-compliant and creates a pending alert, whatever the client claims", async () => {
