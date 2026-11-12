@@ -1,8 +1,11 @@
 import "./App.css"
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
-import { TEMPLATES_BY_TYPE } from './inspections/shared/templates'
+import type { FacilityLookup } from './inspections/client/components/InspectionPanel'
+import { fetchFacilities } from './inspections/client/api'
+import type { ApiError } from './inspections/client/api'
+import { facilityKey } from './mapping/shared/dataset'
 import type { BMP } from './mapping/shared/types'
 import type { InspectedFacility } from './inspections/shared/inspection'
 import { useAuth0 } from "@auth0/auth0-react"
@@ -25,6 +28,12 @@ function toInspectedFacility(bmp: BMP): InspectedFacility {
   }
 }
 
+type FacilityIds =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  /** bmp_number → facility_id, the map's key for a BMP to the database's. */
+  | { status: 'ready'; ids: Map<string, number> }
+
 // Dev-only login bypass: put VITE_SKIP_AUTH=true in .env.local (git-ignored)
 // and restart `pnpm dev`. import.meta.env.DEV is false in `pnpm build`, so a
 // production build always requires sign-in, whatever the flag says.
@@ -40,11 +49,34 @@ function App() {
     user
   } = useAuth0();
   const [selected, setSelected] = useState<BMP | null>(null)
+  const [facilityIds, setFacilityIds] = useState<FacilityIds>({ status: 'loading' })
+  const [facilityAttempt, setFacilityAttempt] = useState(0)
 
   const signup = () => loginWithRedirect({authorizationParams: {screen_hint: "signup"}});
 
   const signedIn = SKIP_AUTH || isAuthenticated
   const inspectorName = SKIP_AUTH ? 'Dev user (login bypassed)' : user?.name
+
+  // The map draws from bmp_data.json; the API knows facilities by its own id.
+  useEffect(() => {
+    if (!signedIn) return
+    let current = true
+    fetchFacilities().then(
+      (list) => current && setFacilityIds({ status: 'ready', ids: new Map(list.map((f) => [f.bmp_number, f.facility_id])) }),
+      (err: ApiError) => current && setFacilityIds({ status: 'error', message: err.message }),
+    )
+    return () => { current = false }
+  }, [signedIn, facilityAttempt])
+
+  const lookup = (bmp: BMP): FacilityLookup =>
+    facilityIds.status === 'ready'
+      ? { status: 'ready', facilityId: facilityIds.ids.get(facilityKey(bmp)) ?? null }
+      : facilityIds.status === 'error'
+        ? { status: 'error', message: facilityIds.message, retry: () => {
+          setFacilityIds({ status: 'loading' })
+          setFacilityAttempt((n) => n + 1)
+        } }
+        : facilityIds
 
   if(isLoading && !SKIP_AUTH) {
     return (
@@ -78,10 +110,8 @@ function App() {
         <InspectionPanel
           key={selected.id}
           facility={toInspectedFacility(selected)}
-          templates={TEMPLATES_BY_TYPE[selected.facilityType] ?? []}
+          lookup={lookup(selected)}
           inspectorName={inspectorName}
-          // Until POST /api/inspections exists (UFW-44), the record is only logged.
-          onSubmit={(submission) => console.log('Inspection submission', submission)}
           onClose={() => setSelected(null)}
         />
       )}

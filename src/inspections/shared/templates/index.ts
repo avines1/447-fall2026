@@ -1,8 +1,7 @@
 /**
  * The built-in inspection templates, keyed by facility type name as it is
- * spelled in bmp_data.json. Stands in for GET /api/facilities/:id/template
- * until the API and database exist; the same drafts can seed
- * inspection_template then.
+ * spelled in bmp_data.json. db/seeds/seed-templates.ts loads them into the
+ * database, and the app reads them from there.
  *
  * Campus types with no MDE or CBLP form (Non-Rooftop Disconnection, Impervious
  * Area Elimination, Stream Restoration, Outfall Stabilization, the volleyball

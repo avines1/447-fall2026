@@ -9,7 +9,8 @@ the renderer draws whatever the template describes.
 | `shared/formFields.ts` | The `form_fields` format, `parseFormFields` (validates a template), `validateFormValues` (checks answers; usable by the API too) and `failedFields` (the answers that make the inspection non-compliant) |
 | `shared/inspection.ts` | The facility the form is for, the date/type details section in front of every checklist, and the submission record |
 | `shared/templates/` | The built-in templates (see below), keyed by facility type in `index.ts` |
-| `client/components/InspectionPanel.tsx` | The inspection screen for one facility: its details, the template choice, and the form |
+| `client/api.ts` | The panel's calls to the API: facilities, a facility's templates, and submitting an inspection |
+| `client/components/InspectionPanel.tsx` | The inspection screen for one facility: its details, the template choice, the form, and the saved result |
 | `client/components/InspectionForm.tsx` | Renders a template and collects the answers |
 | `client/components/FieldInput.tsx` | One field, drawn by its type |
 
@@ -82,10 +83,9 @@ them in an "Inspection details" section in front of every template.
 
 ## Built-in templates
 
-`shared/templates/` holds the forms as data, ready to seed
-`inspection_template`. Until the API serves templates, the panel reads them
-from `TEMPLATES_BY_TYPE`, keyed by the facility type as spelled in
-`bmp_data.json`.
+`shared/templates/` holds the forms as data. `pnpm seed:templates` loads them
+into `inspection_template`, and the panel reads them from there through
+`GET /api/facilities/:id/template`. The app itself does not bundle them.
 
 | source | campus types | categories |
 | --- | --- | --- |

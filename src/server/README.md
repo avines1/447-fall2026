@@ -114,6 +114,20 @@ What the server does:
 
 Not done yet: sending the Work Control email, so alerts stay `pending`.
 
+## GET /api/inspections/:id/pdf
+
+Returns an inspection's stored report, fetched from Box, as
+`application/pdf` shown inline in the browser and named
+`inspection-<id>-<date>.pdf`, as in Box.
+
+| status | when |
+| --- | --- |
+| `200` | The PDF. |
+| `400` | The id is not a positive integer. |
+| `401` / `403` | Not signed in / account deactivated. |
+| `404` | No such inspection, or it has no stored report. |
+| `502` | Box did not return the file within 30 seconds, refused it, or is not configured. The cause is in the server log. |
+
 ## Storing reports in Box
 
 The report is uploaded before the inspection row is written, so a row never

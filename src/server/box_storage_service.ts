@@ -105,4 +105,27 @@ export class BoxStorageService {
       folderId,
     };
   }
+
+  /** Download a file's bytes. */
+  async downloadBuffer(fileId: string): Promise<Buffer> {
+    let stream;
+    try {
+      stream = await this.client.downloads.downloadFile(fileId);
+    } catch (err) {
+      const status = (err as any)?.responseInfo?.statusCode;
+      throw new Error(
+        status === 404
+          ? `Box file ${fileId} does not exist`
+          : `Box download failed${status ? ` (HTTP ${status})` : ""}`,
+        { cause: err },
+      );
+    }
+    if (!stream) {
+      throw new Error(`Box returned no content for file ${fileId}`);
+    }
+
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+    return Buffer.concat(chunks);
+  }
 }

@@ -3,8 +3,7 @@
  * inspection-row fields every form carries (date and type), and the record
  * the form produces on submit.
  */
-import { failedFields } from './formFields'
-import type { FormDefinition, FormValues } from './formFields'
+import type { FormValues } from './formFields'
 
 /**
  * The facility the form is filled in for, as the inspections subsystem needs
@@ -12,7 +11,7 @@ import type { FormDefinition, FormValues } from './formFields'
  * into the mapping subsystem; the app converts one into the other.
  */
 export interface InspectedFacility {
-  /** Facility key. The bmp_data.json id until facilities come from the API. */
+  /** The map's id for the BMP (see uniqueBmpIds), not the database's. */
   id: string
   bmpName: string
   facilityType: string
@@ -79,35 +78,32 @@ export function detailDefaults(): FormValues {
 }
 
 /**
- * The record a completed form produces — the body POST /api/inspections will
- * receive. inspector_id is deliberately absent: the server takes it from the
- * session, never from the request.
+ * The record a completed form produces: the body of POST /api/inspections.
+ * inspector_id and compliance_status are deliberately absent: the server takes
+ * the inspector from the session and decides compliance itself.
  */
 export interface InspectionSubmission {
-  facility_id: string
+  /** The database's facility_id. */
+  facility_id: number
   template_id: number
   inspection_date: string
   inspection_type: string
-  /** Non-compliant when any answer fails (see failedFields). */
-  compliance_status: 'compliant' | 'non-compliant'
   /** The checklist answers, keyed by field id (details excluded). */
   answers: FormValues
 }
 
 /** Split validated form values into the inspection row and its answers. */
 export function buildSubmission(
-  form: FormDefinition,
   values: FormValues,
-  facility: InspectedFacility,
+  facilityId: number,
   templateId: number,
 ): InspectionSubmission {
   const { [DETAIL_FIELD_IDS.date]: date, [DETAIL_FIELD_IDS.type]: type, ...answers } = values
   return {
-    facility_id: facility.id,
+    facility_id: facilityId,
     template_id: templateId,
     inspection_date: String(date),
     inspection_type: String(type),
-    compliance_status: failedFields(form, values).length > 0 ? 'non-compliant' : 'compliant',
     answers,
   }
 }

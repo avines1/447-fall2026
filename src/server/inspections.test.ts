@@ -33,6 +33,15 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
       uploads.push({ data, fileName });
       return { id: `box-${uploads.length}` };
     },
+    downloadBuffer: async (fileId) => {
+      const upload = uploads[Number(fileId.replace("box-", "")) - 1];
+      if (!upload) throw new Error(`Box file ${fileId} does not exist`);
+      return upload.data;
+    },
+  });
+  const boxDown = (): ReportStorage => ({
+    uploadBuffer: () => Promise.reject(new Error("Box is down")),
+    downloadBuffer: () => Promise.reject(new Error("Box is down")),
   });
 
   before(async () => {
@@ -134,7 +143,7 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
 
   test("reserved ids keep rising, and a failed upload only leaves a gap", async () => {
     const first = (await (await post(body())).json()).inspection_id;
-    storage = () => ({ uploadBuffer: () => Promise.reject(new Error("Box is down")) });
+    storage = boxDown;
     await post(body());
     storage = workingStorage;
     const second = (await (await post(body())).json()).inspection_id;
@@ -149,9 +158,9 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
   const failing = () => body({ answers: { ...allPass, mulch_layer: "fail" } });
 
   for (const [name, broken] of [
-    ["the upload fails", () => ({ uploadBuffer: () => Promise.reject(new Error("Box is down")) })],
+    ["the upload fails", boxDown],
     ["Box is not configured", () => { throw new Error("BoxStorageService requires clientId and clientSecret"); }],
-    ["the upload hangs", () => ({ uploadBuffer: () => new Promise<never>(() => {}) })],
+    ["the upload hangs", () => ({ ...boxDown(), uploadBuffer: () => new Promise<never>(() => {}) })],
   ] as [string, () => ReportStorage][]) {
     test(`502 and nothing stored when ${name}`, async () => {
       const before = await count();
@@ -165,7 +174,7 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
   }
 
   test("retrying after a failed upload works", async () => {
-    storage = () => ({ uploadBuffer: () => Promise.reject(new Error("Box is down")) });
+    storage = boxDown;
     const res = await post(failing());
     storage = workingStorage;
     assert.equal(res.status, 502);
@@ -257,5 +266,52 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     await post(body({ answers: {} }));
     const [{ count: afterCount }] = await sql`SELECT count(*)::int AS count FROM inspection`;
     assert.equal(afterCount, before);
+  });
+
+  describe("GET /api/inspections/:id/pdf", () => {
+    const pdf = (id: number | string, user: string | null = "active") =>
+      app.request(`/api/inspections/${id}/pdf`, { headers: user ? { "x-test-user": user } : {} });
+
+    test("returns the stored report as an inline PDF", async () => {
+      const saved = await (await post(body())).json();
+      const res = await pdf(saved.inspection_id);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "application/pdf");
+      assert.equal(
+        res.headers.get("content-disposition"),
+        `inline; filename="inspection-${saved.inspection_id}-${body().inspection_date}.pdf"`,
+      );
+      const bytes = Buffer.from(await res.arrayBuffer());
+      assert.deepEqual(bytes, uploads.at(-1)!.data);
+    });
+
+    test("404 for an unknown inspection, or one with no stored report", async () => {
+      assert.equal((await pdf(999999)).status, 404);
+      const [{ inspection_id }] = await sql`
+        INSERT INTO inspection (facility_id, template_id, inspector_id, inspection_type, compliance_status)
+        VALUES (${ids.facility}, ${ids.template}, ${users.active.user_id}, 'routine', 'compliant')
+        RETURNING inspection_id`;
+      const res = await pdf(inspection_id);
+      assert.equal(res.status, 404);
+      assert.match((await res.json()).error, /no stored report/);
+    });
+
+    test("502 when Box cannot return the file", async () => {
+      const saved = await (await post(body())).json();
+      storage = boxDown;
+      const res = await pdf(saved.inspection_id);
+      storage = workingStorage;
+      assert.equal(res.status, 502);
+    });
+
+    test("400 for an id that is not a positive integer", async () => {
+      for (const id of ["abc", "0", "-1", "2147483648"]) assert.equal((await pdf(id)).status, 400, id);
+    });
+
+    test("401 when signed out, 403 when deactivated", async () => {
+      const saved = await (await post(body())).json();
+      assert.equal((await pdf(saved.inspection_id, null)).status, 401);
+      assert.equal((await pdf(saved.inspection_id, "inactive")).status, 403);
+    });
   });
 });

@@ -18,6 +18,7 @@ import type { ReportFacility } from "./reports/inspectionPdf";
 /** Where inspection reports are kept; BoxStorageService in the running app. */
 export interface ReportStorage {
   uploadBuffer(data: Buffer, fileName: string): Promise<{ id: string }>;
+  downloadBuffer(fileId: string): Promise<Buffer>;
 }
 
 export interface InspectionRouteDeps {
@@ -27,7 +28,7 @@ export interface InspectionRouteDeps {
   workControlEmail: string | undefined;
   /** Throws when storage is not configured. */
   getStorage: () => ReportStorage;
-  /** How long to wait for an upload before giving up. */
+  /** How long to wait for an upload or download before giving up. */
   uploadTimeoutMs?: number;
 }
 
@@ -59,6 +60,13 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
+
+/** A route parameter that is a positive value fitting the INTEGER id columns. */
+export function parseId(raw: string): number | null {
+  if (!/^[1-9]\d*$/.test(raw)) return null;
+  const id = Number(raw);
+  return id <= 2147483647 ? id : null;
+}
 
 /**
  * Check the body's shape. Field-level checks (required answers, valid choices,
@@ -244,6 +252,43 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
       },
       201,
     );
+  });
+
+  /**
+   * GET /api/inspections/:id/pdf: the stored report, fetched from Box. It is
+   * shown in the browser (inline) and named as it is in Box.
+   */
+  app.get("/:id/pdf", async (c) => {
+    const user = await deps.resolveUser(c);
+    if (!user) return problem(c, 401, "Sign-in required");
+    if (!user.is_active) return problem(c, 403, "This account has been deactivated");
+
+    const id = parseId(c.req.param("id"));
+    if (id === null) return problem(c, 400, "Inspection id must be a positive integer");
+
+    const [inspection] = await deps.getSql()<{ box_file_id: string | null; inspection_date: string }[]>`
+      SELECT box_file_id, inspection_date::text AS inspection_date FROM inspection WHERE inspection_id = ${id}
+    `;
+    if (!inspection) return problem(c, 404, `Inspection ${id} not found`);
+    if (!inspection.box_file_id) return problem(c, 404, `Inspection ${id} has no stored report`);
+
+    let pdf: Buffer;
+    try {
+      pdf = await withTimeout(
+        deps.getStorage().downloadBuffer(inspection.box_file_id),
+        deps.uploadTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS,
+      );
+    } catch (err) {
+      console.error(`Report download failed for inspection ${id} (Box file ${inspection.box_file_id}):`, err);
+      return problem(c, 502, "The inspection report could not be fetched from Box. Please try again.");
+    }
+
+    return new Response(new Uint8Array(pdf), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `inline; filename="inspection-${id}-${inspection.inspection_date}.pdf"`,
+      },
+    });
   });
 
   return app;

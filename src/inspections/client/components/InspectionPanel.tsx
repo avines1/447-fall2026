@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import InspectionForm from './InspectionForm'
 import { buildSubmission, detailDefaults, withInspectionDetails } from '../../shared/inspection'
-import { failedFields } from '../../shared/formFields'
-import type { InspectedFacility, InspectionSubmission } from '../../shared/inspection'
-import { CATEGORY_LABELS } from '../../shared/templates'
-import type { InspectionTemplate } from '../../shared/templates'
+import { allFields } from '../../shared/formFields'
+import type { InspectedFacility } from '../../shared/inspection'
+import { CATEGORY_LABELS } from '../../shared/templates/common'
+import { ApiError, fetchTemplates, submitInspection } from '../api'
+import type { ApiTemplate, SavedInspection } from '../api'
 import '../inspection.css'
+
+/** Where the facility's database id stands: still loading, failed, or known. */
+export type FacilityLookup =
+  | { status: 'loading' }
+  | { status: 'error'; message: string; retry: () => void }
+  /** facilityId is null when the BMP is on the map but not in the database. */
+  | { status: 'ready'; facilityId: number | null }
+
+type Templates =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; templates: ApiTemplate[] }
 
 /**
  * The inspection screen for one facility: the facility's details, read-only
@@ -14,34 +27,55 @@ import '../inspection.css'
  * several templates (MDE monthly, seasonal, annual), the inspector picks one;
  * switching starts that template's form fresh.
  *
+ * The templates come from the API, and the finished form is sent to POST
+ * /api/inspections. If saving fails the form stays as it was, answers and all,
+ * so the inspector can try again.
+ *
  * Mount it with `key={facility.id}` so choosing another facility starts a
- * fresh form. onSubmit receives the finished record; until POST
- * /api/inspections exists the caller decides what to do with it.
+ * fresh form.
  */
 export default function InspectionPanel({
   facility,
-  templates,
+  lookup,
   inspectorName,
-  onSubmit,
   onClose,
 }: {
   facility: InspectedFacility
-  /** The facility type's templates, first one shown; empty when it has none yet. */
-  templates: InspectionTemplate[]
+  lookup: FacilityLookup
   /** Shown for reference; the server takes the inspector from the session. */
   inspectorName?: string
-  onSubmit: (submission: InspectionSubmission) => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLElement>(null)
-  const [templateId, setTemplateId] = useState(templates[0]?.template_id)
-  const template = templates.find((t) => t.template_id === templateId) ?? null
-  const [submitted, setSubmitted] = useState<{ submission: InspectionSubmission, failed: string[] } | null>(null)
+  const facilityId = lookup.status === 'ready' ? lookup.facilityId : null
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [templates, setTemplates] = useState<Templates>({ status: 'loading' })
+  const [templateId, setTemplateId] = useState<number>()
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<{ message: string; details: string[] } | null>(null)
+  const [saved, setSaved] = useState<SavedInspection | null>(null)
 
   // Bring the panel into view when it opens below the map.
   useEffect(() => {
     ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [])
+
+  useEffect(() => {
+    if (facilityId === null) return
+    let current = true
+    fetchTemplates(facilityId).then(
+      (list) => {
+        if (!current) return
+        setTemplates({ status: 'ready', templates: list })
+        setTemplateId(list[0]?.template_id)
+      },
+      (err: ApiError) => current && setTemplates({ status: 'error', message: err.message }),
+    )
+    return () => { current = false }
+  }, [facilityId, loadAttempt])
+
+  const list = templates.status === 'ready' ? templates.templates : []
+  const template = list.find((t) => t.template_id === templateId) ?? null
 
   const location = facility.latitude !== null && facility.longitude !== null
     ? `${facility.latitude.toFixed(5)}, ${facility.longitude.toFixed(5)}`
@@ -55,6 +89,98 @@ export default function InspectionPanel({
     ['Location', location],
     ['Inspector', inspectorName ?? ''],
   ]
+
+  const body = () => {
+    if (lookup.status === 'loading') return <p className="insp-form insp-empty">Loading…</p>
+    if (lookup.status === 'error') {
+      return (
+        <div className="insp-form insp-form--broken" role="alert">
+          <p>{lookup.message}</p>
+          <div className="insp-actions">
+            <button type="button" className="insp-button" onClick={lookup.retry}>Try again</button>
+          </div>
+        </div>
+      )
+    }
+    if (facilityId === null) {
+      return <p className="insp-form insp-empty">This BMP is not in the database yet, so it cannot be inspected.</p>
+    }
+    if (templates.status === 'loading') return <p className="insp-form insp-empty">Loading the inspection form…</p>
+    if (templates.status === 'error') {
+      return (
+        <div className="insp-form insp-form--broken" role="alert">
+          <p>{templates.message}</p>
+          <div className="insp-actions">
+            <button type="button" className="insp-button" onClick={() => {
+              setTemplates({ status: 'loading' })
+              setLoadAttempt((n) => n + 1)
+            }}>Try again</button>
+          </div>
+        </div>
+      )
+    }
+    if (saved) {
+      return (
+        <div className="insp-form insp-result" role="status">
+          <p>
+            <strong>Inspection #{saved.inspection_id} saved</strong> as{' '}
+            <span className={`insp-status insp-status--${saved.compliance_status}`}>{saved.compliance_status}</span>.
+          </p>
+          {saved.failed_items.length > 0 && (
+            <p>Failed items: {saved.failed_items.map((f) => f.label).join(', ')}</p>
+          )}
+          {saved.alert_id !== null && <p>Work Control will be alerted.</p>}
+          <p className="insp-help">The report was stored in Box.</p>
+          <div className="insp-actions">
+            <button type="button" className="insp-button" onClick={() => setSaved(null)}>New inspection</button>
+          </div>
+        </div>
+      )
+    }
+    if (template === null) {
+      return (
+        <p className="insp-form insp-empty">
+          There is no inspection template for {facility.facilityType || 'this facility type'} yet.
+        </p>
+      )
+    }
+    return (
+      <>
+        {submitError && (
+          <div className="insp-form insp-form--broken" role="alert">
+            <p><strong>The inspection was not saved.</strong> {submitError.message}</p>
+            {submitError.details.length > 0 && (
+              <ul>{submitError.details.map((d) => <li key={d}>{d}</li>)}</ul>
+            )}
+          </div>
+        )}
+        <InspectionForm
+          key={template.template_id}
+          formFields={withInspectionDetails(template.form_fields)}
+          initialValues={detailDefaults()}
+          submitting={submitting}
+          onCancel={onClose}
+          onSubmit={async (values, form) => {
+            setSubmitting(true)
+            setSubmitError(null)
+            try {
+              setSaved(await submitInspection(buildSubmission(values, facilityId, template.template_id)))
+            } catch (err) {
+              const { message, fields } = err as ApiError
+              const label = (key: string) =>
+                allFields(form).find((f) => f.id === key.replace(/^answers\./, ''))?.label ?? key
+              setSubmitError({
+                message,
+                details: Object.entries(fields ?? {}).map(([key, problem]) => `${label(key)}: ${problem}`),
+              })
+            } finally {
+              setSubmitting(false)
+            }
+          }}
+        />
+      </>
+    )
+  }
 
   return (
     <section ref={ref} className="insp-panel" aria-labelledby="insp-panel-title">
@@ -72,17 +198,18 @@ export default function InspectionPanel({
         ))}
       </dl>
 
-      {templates.length > 1 && !submitted && (
+      {list.length > 1 && !saved && (
         <div className="insp-categories">
           <span className="insp-label" id="insp-category-label">Inspection</span>
           <div className="insp-choices" role="group" aria-labelledby="insp-category-label">
-            {templates.map((t) => (
+            {list.map((t) => (
               <button
                 key={t.template_id}
                 type="button"
                 className="insp-choice"
                 aria-pressed={t.template_id === templateId}
-                onClick={() => setTemplateId(t.template_id)}
+                disabled={submitting}
+                onClick={() => { setTemplateId(t.template_id); setSubmitError(null) }}
               >
                 {CATEGORY_LABELS[t.category] ?? t.category}
               </button>
@@ -91,40 +218,7 @@ export default function InspectionPanel({
         </div>
       )}
 
-      {submitted ? (
-        <div className="insp-form insp-result" role="status">
-          <p>
-            <strong>Inspection recorded</strong> as{' '}
-            <span className={`insp-status insp-status--${submitted.submission.compliance_status}`}>
-              {submitted.submission.compliance_status}
-            </span>.
-          </p>
-          {submitted.failed.length > 0 && (
-            <p>Failed items: {submitted.failed.join(', ')}</p>
-          )}
-          <p className="insp-help">Not saved to the server yet; the record was written to the browser console.</p>
-          <div className="insp-actions">
-            <button type="button" className="insp-button" onClick={() => setSubmitted(null)}>New inspection</button>
-          </div>
-        </div>
-      ) : template === null ? (
-        <p className="insp-form insp-empty">
-          There is no inspection template for {facility.facilityType || 'this facility type'} yet.
-        </p>
-      ) : (
-        <InspectionForm
-          key={template.template_id}
-          formFields={withInspectionDetails(template.form_fields)}
-          initialValues={detailDefaults()}
-          onCancel={onClose}
-          onSubmit={(values, form) => {
-            const submission = buildSubmission(form, values, facility, template.template_id)
-            const failed = failedFields(form, values).map((f) => f.label)
-            onSubmit(submission)
-            setSubmitted({ submission, failed })
-          }}
-        />
-      )}
+      {body()}
     </section>
   )
 }

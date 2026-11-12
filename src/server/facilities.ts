@@ -1,18 +1,11 @@
 import { Hono } from "hono";
 import type { Sql } from "./db";
 import type { ResolveUser } from "./auth";
-import { problem } from "./inspections";
+import { parseId, problem } from "./inspections";
 
 export interface FacilityRouteDeps {
   getSql: () => Sql;
   resolveUser: ResolveUser;
-}
-
-/** A positive value that fits the INTEGER id columns. */
-function parseId(raw: string): number | null {
-  if (!/^[1-9]\d*$/.test(raw)) return null;
-  const id = Number(raw);
-  return id <= 2147483647 ? id : null;
 }
 
 /**
