@@ -61,16 +61,18 @@
   border-color: var(--bmp-gold);
 }
 
-/* The panel a button opens grows up from the dock and is capped to the map's
-   own height, so a long layer list scrolls inside it instead of running past
-   the bottom of the page. */
+/* The panel a button opens grows up from the dock and I cap it so its top
+   clears the Leaflet zoom control (top-left, ~68px tall) — a cap of only
+   `100% - 64px` let the top edge reach ~12px below the map's top, so the zoom
+   buttons sat on top of the panel. I now leave ~72px of clearance up there, and
+   a long layer list still scrolls inside the box. */
 .dock-popup {
   position: absolute;
   left: 12px;
   bottom: 52px;
   z-index: 430;
   width: 320px;
-  max-height: calc(100% - 64px);
+  max-height: calc(100% - 124px);
   overflow: hidden;
   background: #fff;
   border-radius: 10px;
@@ -293,5 +295,112 @@
 }
 
 .layer-toggle:hover {
+  border-color: var(--bmp-gold);
+}
+
+/* ---- I float the BMP sidebar as a searchable picker over the map ---- */
+
+/* I start it below the Leaflet zoom control (top-left, ~60px tall) so the first
+   rows are never hidden behind the +/− buttons, and I keep it on the right so it
+   never fights the bottom-left dock or the panels that open from it. */
+.sidebar {
+  position: absolute;
+  top: 76px;
+  right: 12px;
+  bottom: 12px;
+  width: 300px;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 400;
+}
+
+.sidebar-head {
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--bmp-line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sidebar-head h2 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--bmp-text);
+}
+
+.sidebar-matched {
+  font-size: 12px;
+  color: var(--bmp-muted);
+  font-weight: 500;
+}
+
+.sidebar-head .search-input {
+  margin-bottom: 0;
+}
+
+/* I let the list scroll inside the sidebar so a long BMP list stays usable on a
+   small screen; min-height: 0 lets the flex item shrink below its content. */
+.bmp-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+}
+
+.bmp-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.bmp-item:hover {
+  background: var(--bmp-gold-tint);
+}
+
+.bmp-item.active {
+  background: var(--bmp-gold-tint);
+  border-color: var(--bmp-gold);
+}
+
+.bmp-item-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--bmp-text);
+}
+
+.bmp-item-type {
+  font-size: 12px;
+  color: var(--bmp-muted);
+}
+
+.bmp-empty {
+  color: var(--bmp-muted);
+  font-size: 13px;
+  padding: 8px 10px;
+}
+
+.search-input {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--bmp-line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  margin-bottom: 0;
+}
+
+.search-input:focus {
+  outline: none;
   border-color: var(--bmp-gold);
 }

@@ -15,9 +15,9 @@ import type { BasemapLayer } from '../../shared/basemap'
  *
  *   Basemap        opens that document's dropdown (which base is drawn) and its
  *                  layer switches.
- *   Overlay        flips the overlay document on the map AND opens its panel —
- *                  the join choice and that document's layer switches. Pressing
- *                  it again turns the overlay off and closes the panel.
+ *   Overlay        a plain toggle: it flips the overlay document on the map on
+ *                  or off. It opens no panel — the join is detected automatically
+ *                  and every overlay layer is drawn.
  *   Overlay data   flips whether the overlay is read as a source of BMP truth:
  *                  off, pins come only from the master list's own coordinates;
  *                  on, a BMP with no usable coordinate is placed at its
@@ -97,7 +97,6 @@ export default function MapDock({
             onClick={() => {
               if (overlay === null || overlay === undefined) return
               overlay.onToggle()
-              setOpen(open === 'overlay' ? null : 'overlay')
             }}
           >
             Overlay
@@ -136,37 +135,6 @@ export default function MapDock({
         </div>
       ) : null}
 
-      {open === 'overlay' && hasOverlay ? (
-        <div className="dock-popup">
-          {overlay !== undefined && overlay !== null && overlay.joinOptions.length > 0 ? (
-            <div className="dock-join">
-              <span className="dock-join-label">Match overlay to BMPs by</span>
-              <select
-                value={overlay.join}
-                onChange={(e) => overlay.onSetJoin(e.target.value)}
-              >
-                <option key="__auto" value="">
-                  Detect automatically
-                </option>
-                {overlay.joinOptions.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-          {overlay !== undefined && overlay !== null && overlay.layers.length > 0 ? (
-            <LayerToggles
-              sections={[{ key: 'overlay', title: 'Overlay layers', layers: overlay.layers, hidden: overlay.hidden }]}
-              palette={palette}
-              fill={fill}
-              onToggle={(_, name) => overlay.onToggleLayer(name)}
-              onStyle={onStyle}
-            />
-          ) : null}
-        </div>
-      ) : null}
     </>
   )
 }

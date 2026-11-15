@@ -48,35 +48,11 @@ function App() {
     loginWithRedirect,
     user
   } = useAuth0();
-  const [selected, setSelected] = useState<BMP | null>(null)
-  const [facilityIds, setFacilityIds] = useState<FacilityIds>({ status: 'loading' })
-  const [facilityAttempt, setFacilityAttempt] = useState(0)
 
   const signup = () => loginWithRedirect({authorizationParams: {screen_hint: "signup"}});
 
   const signedIn = SKIP_AUTH || isAuthenticated
   const inspectorName = SKIP_AUTH ? 'Dev user (login bypassed)' : user?.name
-
-  // The map draws from bmp_data.json; the API knows facilities by its own id.
-  useEffect(() => {
-    if (!signedIn) return
-    let current = true
-    fetchFacilities().then(
-      (list) => current && setFacilityIds({ status: 'ready', ids: new Map(list.map((f) => [f.bmp_number, f.facility_id])) }),
-      (err: ApiError) => current && setFacilityIds({ status: 'error', message: err.message }),
-    )
-    return () => { current = false }
-  }, [signedIn, facilityAttempt])
-
-  const lookup = (bmp: BMP): FacilityLookup =>
-    facilityIds.status === 'ready'
-      ? { status: 'ready', facilityId: facilityIds.ids.get(facilityKey(bmp)) ?? null }
-      : facilityIds.status === 'error'
-        ? { status: 'error', message: facilityIds.message, retry: () => {
-          setFacilityIds({ status: 'loading' })
-          setFacilityAttempt((n) => n + 1)
-        } }
-        : facilityIds
 
   if(isLoading && !SKIP_AUTH) {
     return (
@@ -103,9 +79,56 @@ function App() {
     );
   }
 
+  return <InspectionPage inspectorName={inspectorName} />
+}
+
+// I render the page the reader sees: an app-chrome header — the UMBC mark, the
+// product name, and a live/offline pill — above the map and its inspection form.
+// The header is mine (the app's), not the subsystem's; the subsystem only
+// reports its status through onStatus, which I use to set the pill.
+function InspectionPage({ inspectorName }: { inspectorName?: string }) {
+  // I stay null until the first map load resolves; then true = the wire was
+  // reached, false = offline. The pill reads from this.
+  const [online, setOnline] = useState<boolean | null>(null)
+  // I remember the BMP the reader has in hand — a pin or a sidebar row sets it,
+  // the panel's onClose clears it.
+  const [selected, setSelected] = useState<BMP | null>(null)
+  // The map draws from bmp_data.json; the API knows facilities by its own id.
+  const [facilityIds, setFacilityIds] = useState<FacilityIds>({ status: 'loading' })
+  const [facilityAttempt, setFacilityAttempt] = useState(0)
+
+  useEffect(() => {
+    let current = true
+    fetchFacilities().then(
+      (list) => current && setFacilityIds({ status: 'ready', ids: new Map(list.map((f) => [f.bmp_number, f.facility_id])) }),
+      (err: ApiError) => current && setFacilityIds({ status: 'error', message: err.message }),
+    )
+    return () => { current = false }
+  }, [facilityAttempt])
+
+  const lookup = (bmp: BMP): FacilityLookup =>
+    facilityIds.status === 'ready'
+      ? { status: 'ready', facilityId: facilityIds.ids.get(facilityKey(bmp)) ?? null }
+      : facilityIds.status === 'error'
+        ? { status: 'error', message: facilityIds.message, retry: () => {
+          setFacilityIds({ status: 'loading' })
+          setFacilityAttempt((n) => n + 1)
+        } }
+        : facilityIds
+
   return (
     <>
-      <MapSubsystem onSelect={setSelected} />
+      <header className="app-header">
+        <img className="app-logo" src="/umbc-shield.png" alt="UMBC" />
+        <span className="app-title">UMBC BMP Inspector</span>
+        <span
+          className="app-status"
+          data-online={online === null ? 'wait' : online ? 'live' : 'off'}
+        >
+          {online === null ? 'Checking…' : online ? 'Live' : 'Offline'}
+        </span>
+      </header>
+      <MapSubsystem onSelect={setSelected} onStatus={setOnline} />
       {selected && (
         <InspectionPanel
           key={selected.id}

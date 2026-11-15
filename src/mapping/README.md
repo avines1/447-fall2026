@@ -1,8 +1,9 @@
 # The mapping subsystem
 
-The interactive campus map: BMP pins over a basemap, and a switcher that
-chooses which basemap the map draws. Everything here is self-contained — the
-app that mounts it hands over one component and never reaches inside.
+The interactive campus map: BMP pins over a basemap, a switcher that chooses
+which basemap the map draws, and a searchable BMP picker. Everything here is
+self-contained — the app that mounts it hands over one component and never
+reaches inside.
 
 ## Mounting it
 
@@ -46,12 +47,26 @@ other.
 | button | what it does |
 | --- | --- |
 | Basemap | opens that document's dropdown (which base is drawn) and its layer switches |
-| Overlay | flips the footprints on the map **and** opens their panel: the join column and the overlay's layer switches. Pressing again turns them off and closes the panel |
+| Overlay | a plain toggle: pressing flips the footprints on and off the map. It opens no panel — the join is detected automatically and every overlay layer is drawn |
 | Overlay data | flips whether the overlay is read as a source of BMP truth |
 
 `MapDock` owns the buttons and reuses `BasemapSelector` (the choice) and
 `LayerToggles` (that document's layers plus the shared colour scheme and fill),
 so the menu's swatch and the map's paint come from the same functions.
+
+## Searching the BMPs
+
+A searchable list floats over the map (top-right). Type a keyword and the list
+narrows to the BMPs that match — and the map drops the pins that do not, so the
+list and the map always show the same set. Matching is shared code
+(`shared/search.ts`): every typed term has to land somewhere (AND), matched by
+substring and ignoring case, against the fields a person can read off a plan or
+a badge (name, type, tracking number, MDE SF number, drainage area…).
+
+The query lives in `MapSubsystem`, not in the sidebar, so one filtered list
+feeds both the map and the sidebar and they cannot disagree. The sidebar keeps
+the BMP in hand pinned at the top of its list so clearing a keyword never hides
+it. An empty query shows every BMP.
 
 ## What the overlay does with the records
 
@@ -82,26 +97,50 @@ is what the map pins — the records read from the file are never rewritten.
 
 All three are fetched at load; the map draws as soon as they arrive.
 
+## Offline mode
+
+The server serves the **selected** version of each document; historical
+versions live in Box and never reach the client. The subsystem caches the
+version it just loaded on the device (`store/offlineCache.ts`, IndexedDB) so a
+reload with no signal still draws. A fetch that fails — at its 6-second
+deadline or by no DNS — means offline, and the copy already on the device is
+read back.
+
+The GeoJSON is stored as **gzip bytes**, not a structured-cloned object: the
+campus landcover is ~13 MB of text, and a UTF-16 IndexedDB string would cost
+~26 MB. `CompressionStream`/`DecompressionStream` are looked up on `globalThis`
+(the TS DOM lib leaves their members untyped); a browser without them keeps
+plain text and the cache reads either shape.
+
+Offline also drives the basemap: with no signal there are no tiles, so the map
+draws the cached landcover (`site`) if it is on the device, else the vector
+basemap built from the BMP records — neither asks the network. The cache holds
+one entry per document role, so it only ever keeps the version this device last
+saw and can never accumulate history.
+
 ## Layout
 
 ```
 src/mapping/
 ├── client/
 │   ├── subsystem/MapSubsystem.tsx   the mount: loads the three files, keeps the
-│   │                                 choices, offers the dock
+│   │                                 choices, offers the dock and the picker
 │   ├── components/MapView.tsx       the map: basemap choice + BMP markers
 │   │             BasemapSelector.tsx  the basemap dropdown
 │   │             MapDock.tsx        the three buttons and their panels
 │   │             LayerToggles.tsx   a document's layer switches
+│   │             BmpSidebar.tsx     the searchable BMP list over the map
+│   ├── store/offlineCache.ts        the three documents cached on the device
 │   ├── map/basemaps.ts              tile registry, colour palettes, hatch fills
 │   │     vectorBasemap.tsx          the vector basemap, drawn
 │   │     GeoBasemap.tsx             a GeoJSON document, drawn per layer
-│   └── map.css                      .map-shell, .bmp-map, .dock-*, .layer-*
+│   └── map.css                      .map-shell, .bmp-map, .dock-*, .layer-*, .sidebar
 └── shared/                          pure logic, safe in any runtime
     ├── types.ts                     the BMP record shape
     ├── basemap.ts                   vector basemap + GeoJSON parse, layers, digest
     ├── dataset.ts                   stable unique ids for the markers
     ├── hash.ts                      SHA-256 in plain TypeScript
+    ├── search.ts                    the keyword rules the sidebar and map share
     └── overlaySource.ts             the footprints as a second source of BMP truth
 ```
 
@@ -155,11 +194,19 @@ same colour functions, so a swatch cannot disagree with what the map paints.
   features on every unrelated state change costs seconds per change.
 - A malformed GeoJSON feature is skipped, never thrown: the parts that parsed
   still draw.
-- CSS is namespaced (`.map-shell`, `.bmp-map`, `.dock-*`, `.layer-*`) and its
+- CSS is namespaced (`.map-shell`, `.bmp-map`, `.dock-*`, `.layer-*`, `.sidebar*`) and its
   theme values are `--bmp-*` properties on `.map-shell`; storage keys are
   `umbc-bmp-*` — the layer switches are keyed by each document's digest, so a
   document that changed starts clean instead of hiding layers by name. Other
   stylesheets and other apps on the same browser should stay clear of both.
+- The dock popup is capped (`max-height: calc(100% - 124px)`) so its top clears
+  the Leaflet zoom control at the map's top-left — an uncapped panel reaching the
+  top let the zoom buttons draw over it.
+- The search query lives in `MapSubsystem`, not in the sidebar, so the map's pins
+  and the sidebar's list filter from one list and can never disagree.
+- The offline cache stores GeoJSON as gzip bytes (see **Offline mode**) and reads
+  either the compressed or the plain-text shape back, so an existing cache
+  self-heals.
 
 ## Dependencies
 

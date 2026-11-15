@@ -64,3 +64,58 @@
     font-size: 20px;
   }
 }
+
+/* ---- I add the app-chrome header above the map (not the map subsystem) ---- */
+
+/* I lay the MD flag-pattern header strip (a JPG) behind a dark scrim so the light
+   mark, title and pill stay legible. Drop the JPG at public/header-flag.jpg, served
+   at /header-flag.jpg. I keep the bar dark in BOTH themes, so it never reads dark-on-dark. */
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background:
+    linear-gradient(rgba(10, 10, 10, 0.55), rgba(10, 10, 10, 0.55)),
+    url('/header-flag.jpg') center / cover no-repeat;
+  background-color: #0d0d0d; /* fallback while the JPG is missing */
+  color: #fff;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+/* I size the UMBC mark to the bar: height only, width follows. */
+.app-logo {
+  height: 30px;
+  width: auto;
+  display: block;
+}
+
+.app-title {
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+
+/* I push the live/offline pill to the right end of the bar. */
+.app-status {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* I colour the pill by the reported state: live green, offline amber, waiting grey. */
+.app-status[data-online="live"] {
+  background: #2f9d4a;
+  color: #fff;
+}
+.app-status[data-online="off"] {
+  background: #d99a1c;
+  color: #1a1a1a;
+}
+.app-status[data-online="wait"] {
+  background: #4a4a4a;
+  color: #fff;
+}
