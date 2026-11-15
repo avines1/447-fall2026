@@ -49,8 +49,6 @@ function App() {
     user
   } = useAuth0();
 
-  const signup = () => loginWithRedirect({authorizationParams: {screen_hint: "signup"}});
-
   const signedIn = SKIP_AUTH || isAuthenticated
   const inspectorName = SKIP_AUTH ? 'Dev user (login bypassed)' : user?.name
 
@@ -72,8 +70,7 @@ function App() {
         <div className="login-content">
           <h1>Log In with UMBC Account to View Map</h1>
 
-          <button className="login-button" onClick={() => loginWithRedirect()}>RETURNING USER</button>
-          <button className="login-button" onClick={signup}>FIRST TIME USER</button>
+          <button className="login-button" onClick={() => loginWithRedirect()}>LOG IN</button>
         </div>
       </div>
     );
