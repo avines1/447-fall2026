@@ -23,7 +23,8 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-leaflet": "^5.0.0",
-    "react-router": "^8.4.0"
+    "react-router": "^8.4.0",
+    "resend": "^6.38.1"
   },
   "devDependencies": {
     "@hono/vite-dev-server": "^0.26.1",

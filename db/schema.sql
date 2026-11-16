@@ -43,12 +43,22 @@ CREATE TABLE app_user (
     user_id        INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name           TEXT NOT NULL,
     email          TEXT NOT NULL UNIQUE,
-    username       TEXT NOT NULL UNIQUE,
-    password_hash  TEXT NOT NULL,   -- never store plain-text passwords
+    is_invited     BOOLEAN NOT NULL DEFAULT TRUE, -- if the user is invited, they are initialized in the table when they are invited
     role           TEXT NOT NULL DEFAULT 'inspector'
                    CHECK (role IN ('inspector', 'admin')),
     is_active      BOOLEAN NOT NULL DEFAULT TRUE,  -- deactivate, don't delete
     last_login_at  TIMESTAMPTZ
+);
+
+-- ---------------------------------------------------------------
+-- Invitations: one invitation sent to a new inspector or administrator
+-- ---------------------------------------------------------------
+CREATE TABLE invitations (
+    invitation_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES app_user(user_id), -- connects the invitation with the user for authentication
+    token_hash    VARCHAR(64) NOT NULL UNIQUE, -- Never store plaintext login tokens
+    accepted_at   TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ---------------------------------------------------------------
