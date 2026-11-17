@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import InspectionForm from './InspectionForm'
+import InspectionHistory from './InspectionHistory'
 import { buildSubmission, detailDefaults, withInspectionDetails } from '../../shared/inspection'
 import { allFields } from '../../shared/formFields'
 import type { InspectedFacility } from '../../shared/inspection'
@@ -22,7 +23,7 @@ type Templates =
 
 /**
  * The inspection screen for one facility: the facility's details, read-only
- * and filled in from its record, then the template's form with the inspection
+ * and filled in from its record, its past inspections, then the template's form with the inspection
  * details (date, type) pre-filled in front of the checklist. When the type has
  * several templates (MDE monthly, seasonal, annual), the inspector picks one;
  * switching starts that template's form fresh.
@@ -54,6 +55,8 @@ export default function InspectionPanel({
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<{ message: string; details: string[] } | null>(null)
   const [saved, setSaved] = useState<SavedInspection | null>(null)
+  // Bumped after each save so the history list shows the new inspection.
+  const [historyVersion, setHistoryVersion] = useState(0)
 
   // Bring the panel into view when it opens below the map.
   useEffect(() => {
@@ -165,6 +168,7 @@ export default function InspectionPanel({
             setSubmitError(null)
             try {
               setSaved(await submitInspection(buildSubmission(values, facilityId, template.template_id)))
+              setHistoryVersion((n) => n + 1)
             } catch (err) {
               const { message, fields } = err as ApiError
               const label = (key: string) =>
@@ -197,6 +201,8 @@ export default function InspectionPanel({
           </div>
         ))}
       </dl>
+
+      {facilityId !== null && <InspectionHistory facilityId={facilityId} version={historyVersion} />}
 
       {list.length > 1 && !saved && (
         <div className="insp-categories">

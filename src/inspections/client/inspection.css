@@ -286,3 +286,40 @@
   margin: 0 auto 8px;
   padding: 0 16px;
 }
+
+/* Past inspections, between the facility details and the form. */
+.insp-history {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.insp-history-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.insp-history-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.insp-history-item + .insp-history-item {
+  margin-top: 8px;
+}
+
+.insp-history-date {
+  min-width: 7.5em;
+  font-weight: 700;
+}
+
+.insp-history-meta {
+  flex: 1;
+  color: var(--text);
+}

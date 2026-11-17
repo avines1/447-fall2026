@@ -17,6 +17,19 @@ export interface FacilitySummary {
 
 export type ApiTemplate = Pick<InspectionTemplate, 'template_id' | 'category' | 'form_fields'>
 
+/** One row of a facility's inspection history, newest first. */
+export interface PastInspection {
+  inspection_id: number
+  /** YYYY-MM-DD. */
+  inspection_date: string
+  inspection_type: string
+  compliance_status: 'compliant' | 'non-compliant'
+  category: string
+  inspector_name: string
+  /** Whether a PDF report is stored for it. */
+  has_report: boolean
+}
+
 /** The 201 body of POST /api/inspections. */
 export interface SavedInspection {
   inspection_id: number
@@ -55,6 +68,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export async function fetchFacilities(): Promise<FacilitySummary[]> {
   return (await request<{ facilities: FacilitySummary[] }>('/api/facilities')).facilities
+}
+
+export async function fetchInspectionHistory(facilityId: number): Promise<PastInspection[]> {
+  return (await request<{ inspections: PastInspection[] }>(`/api/facilities/${facilityId}`)).inspections
 }
 
 export async function fetchTemplates(facilityId: number): Promise<ApiTemplate[]> {
