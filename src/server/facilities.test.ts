@@ -50,8 +50,8 @@ describe("GET /api/facilities", { skip: url ? false : "TEST_DATABASE_URL not set
 
     for (const [key, active] of [["active", true], ["inactive", false]] as const) {
       const [user] = await sql<AppUser[]>`
-        INSERT INTO app_user (name, email, username, password_hash, is_active)
-        VALUES (${key}, ${`${key}@umbc.edu`}, ${key}, 'x', ${active})
+        INSERT INTO app_user (name, email, is_invited, is_active)
+        VALUES (${key}, ${`${key}@umbc.edu`}, false, ${active})
         RETURNING user_id, name, email, role, is_active`;
       users[key] = user;
     }

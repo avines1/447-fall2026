@@ -46,10 +46,11 @@ try {
 
     if (process.argv.includes("--dev-user")) {
       const email = process.env.DEV_USER_EMAIL ?? "dev@umbc.edu";
-      // Never used to sign in: the dev bypass looks the user up by email.
+      // Never signs in: the dev bypass looks the user up by email, so it is
+      // created as an existing user rather than a pending invitation.
       await tx`
-        INSERT INTO app_user (name, email, username, password_hash, role)
-        VALUES ('Dev User', ${email}, 'dev', 'not-a-real-hash', 'inspector')
+        INSERT INTO app_user (name, email, is_invited, role)
+        VALUES ('Dev User', ${email}, false, 'inspector')
         ON CONFLICT (email) DO NOTHING
       `;
       console.log(`Dev user: ${email}`);
