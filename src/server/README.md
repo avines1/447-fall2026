@@ -96,7 +96,10 @@ What the server does:
 4. Computes `compliance_status`. Any `compliance_status` the client sends is
    ignored.
 5. Reserves the inspection id, renders the report PDF, and uploads it to Box as
-   `inspection-<id>-<date>.pdf`. If that fails, it stops here.
+   `inspection-<id>-<date>-<upload time>.pdf`, for example
+   `inspection-12-2026-11-17-20261117T143005.pdf`. The upload time keeps names
+   unique when developers' local databases share one Box folder. If the upload
+   fails, it stops here.
 6. In one transaction, inserts the inspection with its `box_file_id` (answers go
    in `inspection.responses`, and the `notes` answer also goes in
    `inspection.notes`). When the inspection is non-compliant, it also inserts a
@@ -118,7 +121,7 @@ Not done yet: sending the Work Control email, so alerts stay `pending`.
 
 Returns an inspection's stored report, fetched from Box, as
 `application/pdf` shown inline in the browser and named
-`inspection-<id>-<date>.pdf`, as in Box.
+`inspection-<id>-<date>.pdf`.
 
 | status | when |
 | --- | --- |

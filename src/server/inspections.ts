@@ -191,6 +191,7 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
     `;
 
     let boxFileId: string;
+    const submittedAt = new Date();
     try {
       const pdf = await renderInspectionPdf({
         form,
@@ -201,10 +202,14 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
         inspectionType: body.inspection_type,
         category: template.category,
         templateId: template.template_id,
-        submittedAt: new Date(),
+        submittedAt,
         inspectionId,
       });
-      const fileName = `inspection-${inspectionId}-${body.inspection_date}.pdf`;
+      // The upload time keeps names unique in a Box folder that several
+      // databases share (each developer's ids start at 1); Box refuses a
+      // name that is already in the folder.
+      const uploadedAt = submittedAt.toISOString().replace(/[-:]/g, "").slice(0, 15);
+      const fileName = `inspection-${inspectionId}-${body.inspection_date}-${uploadedAt}.pdf`;
       const stored = await withTimeout(
         deps.getStorage().uploadBuffer(Buffer.from(pdf), fileName),
         deps.uploadTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS,

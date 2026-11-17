@@ -310,8 +310,43 @@
   border-radius: 8px;
 }
 
-.insp-history-item + .insp-history-item {
+.insp-history-list li + li {
   margin-top: 8px;
+}
+
+/* A row with a stored report is a button that opens it. */
+.insp-history-open {
+  box-sizing: border-box;
+  width: 100%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.insp-history-open:hover:not(:disabled) {
+  border-color: var(--insp-gold);
+}
+
+.insp-history-open:focus-visible {
+  outline: 3px solid var(--insp-gold);
+  outline-offset: 2px;
+}
+
+.insp-history-open:disabled {
+  cursor: progress;
+}
+
+.insp-history-action {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.insp-history-action--none {
+  color: var(--text);
+  font-weight: 400;
+  text-decoration: none;
 }
 
 .insp-history-date {

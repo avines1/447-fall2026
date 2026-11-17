@@ -137,7 +137,7 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     const json = await res.json();
     const upload = uploads.at(-1)!;
     assert.equal(json.box_file_id, `box-${uploads.length}`);
-    assert.equal(upload.fileName, `inspection-${json.inspection_id}-${body().inspection_date}.pdf`);
+    assert.match(upload.fileName, new RegExp(`^inspection-${json.inspection_id}-${body().inspection_date}-\\d{8}T\\d{6}\\.pdf$`));
     assert.equal(upload.data.subarray(0, 5).toString(), "%PDF-");
   });
 

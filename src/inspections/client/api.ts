@@ -51,19 +51,24 @@ export class ApiError extends Error {
   }
 }
 
+/** Send a request and return the response, or throw an ApiError if it failed. */
 // TODO(auth): send the Auth0 access token once the server checks it (UFW-30).
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let res: Response
   try {
     res = await fetch(path, init)
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   }
-  const body = await res.json().catch(() => null)
   if (!res.ok) {
+    const body = await res.json().catch(() => null)
     throw new ApiError(res.status, body?.error ?? `The server returned an error (HTTP ${res.status}).`, body?.fields)
   }
-  return body as T
+  return res
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await send(path, init)).json() as Promise<T>
 }
 
 export async function fetchFacilities(): Promise<FacilitySummary[]> {
@@ -72,6 +77,11 @@ export async function fetchFacilities(): Promise<FacilitySummary[]> {
 
 export async function fetchInspectionHistory(facilityId: number): Promise<PastInspection[]> {
   return (await request<{ inspections: PastInspection[] }>(`/api/facilities/${facilityId}`)).inspections
+}
+
+/** An inspection's stored PDF report, fetched from Box by the server. */
+export async function fetchInspectionReport(inspectionId: number): Promise<Blob> {
+  return (await send(`/api/inspections/${inspectionId}/pdf`)).blob()
 }
 
 export async function fetchTemplates(facilityId: number): Promise<ApiTemplate[]> {
