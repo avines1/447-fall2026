@@ -5,8 +5,9 @@ import { buildSubmission, detailDefaults, withInspectionDetails } from '../../sh
 import { allFields } from '../../shared/formFields'
 import type { InspectedFacility } from '../../shared/inspection'
 import { CATEGORY_LABELS } from '../../shared/templates/common'
-import { ApiError, fetchTemplates, submitInspection } from '../api'
+import { ApiError, submitInspection } from '../api'
 import type { ApiTemplate, SavedInspection } from '../api'
+import { formatSavedAt, loadTemplates } from '../offline'
 import '../inspection.css'
 
 /** Where the facility's database id stands: still loading, failed, or known. */
@@ -19,7 +20,8 @@ export type FacilityLookup =
 type Templates =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; templates: ApiTemplate[] }
+  /** savedAt is set when the forms came from the device, not the server. */
+  | { status: 'ready'; templates: ApiTemplate[]; savedAt: string | null }
 
 /**
  * The inspection screen for one facility: the facility's details, read-only
@@ -66,10 +68,10 @@ export default function InspectionPanel({
   useEffect(() => {
     if (facilityId === null) return
     let current = true
-    fetchTemplates(facilityId).then(
-      (list) => {
+    loadTemplates(facilityId).then(
+      ({ value: list, savedAt }) => {
         if (!current) return
-        setTemplates({ status: 'ready', templates: list })
+        setTemplates({ status: 'ready', templates: list, savedAt })
         setTemplateId(list[0]?.template_id)
       },
       (err: ApiError) => current && setTemplates({ status: 'error', message: err.message }),
@@ -149,6 +151,11 @@ export default function InspectionPanel({
     }
     return (
       <>
+        {templates.savedAt && (
+          <p className="insp-form insp-offline" role="status">
+            No connection. This form was saved on this device on {formatSavedAt(templates.savedAt)}.
+          </p>
+        )}
         {submitError && (
           <div className="insp-form insp-form--broken" role="alert">
             <p><strong>The inspection was not saved.</strong> {submitError.message}</p>

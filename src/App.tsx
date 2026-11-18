@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
 import type { FacilityLookup } from './inspections/client/components/InspectionPanel'
-import { fetchFacilities } from './inspections/client/api'
+import { cacheAllTemplates, loadFacilities } from './inspections/client/offline'
 import type { ApiError } from './inspections/client/api'
 import { facilityKey } from './mapping/shared/dataset'
 import type { BMP } from './mapping/shared/types'
@@ -96,8 +96,13 @@ function InspectionPage({ inspectorName }: { inspectorName?: string }) {
 
   useEffect(() => {
     let current = true
-    fetchFacilities().then(
-      (list) => current && setFacilityIds({ status: 'ready', ids: new Map(list.map((f) => [f.bmp_number, f.facility_id])) }),
+    loadFacilities().then(
+      ({ value: list, savedAt }) => {
+        if (!current) return
+        setFacilityIds({ status: 'ready', ids: new Map(list.map((f) => [f.bmp_number, f.facility_id])) })
+        // Online: save every type's forms in the background for when the signal drops.
+        if (savedAt === null) void cacheAllTemplates(list)
+      },
       (err: ApiError) => current && setFacilityIds({ status: 'error', message: err.message }),
     )
     return () => { current = false }

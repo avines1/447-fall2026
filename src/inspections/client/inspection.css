@@ -358,3 +358,10 @@
   flex: 1;
   color: var(--text);
 }
+
+/* Shown when a form comes from the copy saved on the device. */
+.insp-offline {
+  padding: 8px 12px;
+  border-left: 4px solid var(--insp-gold, #fdb515);
+  background: var(--code-bg);
+}
