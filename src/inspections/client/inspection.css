@@ -376,3 +376,33 @@
 .insp-history-item--waiting {
   border-left: 4px solid #fdb515;
 }
+
+/* Header pill: inspections saved offline, waiting to be sent. */
+.insp-sync {
+  margin-left: 8px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #2f9d4a;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.insp-sync--waiting {
+  min-height: 32px;
+  background: #fdb515;
+  color: #000;
+  cursor: pointer;
+}
+
+.insp-sync--waiting:disabled {
+  cursor: progress;
+}
+
+.insp-sync--waiting:focus-visible {
+  outline: 3px solid #000;
+  outline-offset: 2px;
+}

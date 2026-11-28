@@ -2,6 +2,7 @@ import "./App.css"
 import { useEffect, useState } from 'react'
 import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
+import DraftSync from './inspections/client/components/DraftSync'
 import type { FacilityLookup } from './inspections/client/components/InspectionPanel'
 import { cacheAllTemplates, loadFacilities } from './inspections/client/offline'
 import type { ApiError } from './inspections/client/api'
@@ -129,6 +130,7 @@ function InspectionPage({ inspectorName }: { inspectorName?: string }) {
         >
           {online === null ? 'Checking…' : online ? 'Live' : 'Offline'}
         </span>
+        <DraftSync />
       </header>
       <MapSubsystem onSelect={setSelected} onStatus={setOnline} />
       {selected && (

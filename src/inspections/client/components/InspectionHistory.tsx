@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { INSPECTION_TYPES } from '../../shared/inspection'
 import { CATEGORY_LABELS } from '../../shared/templates/common'
 import { fetchInspectionHistory, fetchInspectionReport } from '../api'
-import { formatSavedAt, listDrafts } from '../offline'
+import { formatSavedAt, listDrafts, onDraftsChanged } from '../offline'
 import type { Draft } from '../offline'
 import type { ApiError, PastInspection } from '../api'
 import '../inspection.css'
@@ -75,7 +75,12 @@ export default function InspectionHistory({ facilityId, version }: { facilityId:
       (err: ApiError) => current && setHistory({ status: 'error', message: err.message }),
     )
     listDrafts(facilityId).then((list) => current && setDrafts(list))
-    return () => { current = false }
+    // A draft sent in the background becomes a saved inspection: show it.
+    const unsubscribe = onDraftsChanged(() => setAttempt((n) => n + 1))
+    return () => {
+      current = false
+      unsubscribe()
+    }
   }, [facilityId, version, attempt])
 
   return (
