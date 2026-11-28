@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import InspectionForm from './InspectionForm'
 import InspectionHistory from './InspectionHistory'
-import { buildSubmission, detailDefaults, withInspectionDetails } from '../../shared/inspection'
+import { buildSubmission, detailDefaults, newSubmissionId, withInspectionDetails } from '../../shared/inspection'
 import { allFields } from '../../shared/formFields'
 import type { InspectedFacility } from '../../shared/inspection'
 import { CATEGORY_LABELS } from '../../shared/templates/common'
@@ -57,6 +57,10 @@ export default function InspectionPanel({
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<{ message: string; details: string[] } | null>(null)
   const [saved, setSaved] = useState<SavedInspection | null>(null)
+  // One id per filled-in form: pressing Submit again after a failure resends
+  // the same id, so the server saves the inspection at most once. A new form
+  // (another category, or New inspection) gets a new id.
+  const [submissionId, setSubmissionId] = useState(newSubmissionId)
   // Bumped after each save so the history list shows the new inspection.
   const [historyVersion, setHistoryVersion] = useState(0)
 
@@ -137,7 +141,10 @@ export default function InspectionPanel({
           {saved.alert_id !== null && <p>Work Control will be alerted.</p>}
           <p className="insp-help">The report was stored in Box.</p>
           <div className="insp-actions">
-            <button type="button" className="insp-button" onClick={() => setSaved(null)}>New inspection</button>
+            <button type="button" className="insp-button" onClick={() => {
+              setSaved(null)
+              setSubmissionId(newSubmissionId())
+            }}>New inspection</button>
           </div>
         </div>
       )
@@ -174,7 +181,7 @@ export default function InspectionPanel({
             setSubmitting(true)
             setSubmitError(null)
             try {
-              setSaved(await submitInspection(buildSubmission(values, facilityId, template.template_id)))
+              setSaved(await submitInspection(buildSubmission(values, facilityId, template.template_id, submissionId)))
               setHistoryVersion((n) => n + 1)
             } catch (err) {
               const { message, fields } = err as ApiError
@@ -222,7 +229,11 @@ export default function InspectionPanel({
                 className="insp-choice"
                 aria-pressed={t.template_id === templateId}
                 disabled={submitting}
-                onClick={() => { setTemplateId(t.template_id); setSubmitError(null) }}
+                onClick={() => {
+                  setTemplateId(t.template_id)
+                  setSubmitError(null)
+                  setSubmissionId(newSubmissionId())
+                }}
               >
                 {CATEGORY_LABELS[t.category] ?? t.category}
               </button>

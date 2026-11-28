@@ -90,6 +90,22 @@ export interface InspectionSubmission {
   inspection_type: string
   /** The checklist answers, keyed by field id (details excluded). */
   answers: FormValues
+  /** Names this filled-in form; resending it repeats the id, so it is saved once. */
+  submission_id: string
+}
+
+/**
+ * A new random UUID for a submission. randomUUID needs a secure page (HTTPS
+ * or localhost); a tablet reaching the dev server over plain HTTP gets one
+ * built from getRandomValues, which works anywhere.
+ */
+export function newSubmissionId(): string {
+  if (typeof crypto.randomUUID === 'function' && globalThis.isSecureContext) return crypto.randomUUID()
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40 // version 4
+  b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
+  const hex = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 /** Split validated form values into the inspection row and its answers. */
@@ -97,6 +113,7 @@ export function buildSubmission(
   values: FormValues,
   facilityId: number,
   templateId: number,
+  submissionId: string,
 ): InspectionSubmission {
   const { [DETAIL_FIELD_IDS.date]: date, [DETAIL_FIELD_IDS.type]: type, ...answers } = values
   return {
@@ -105,5 +122,6 @@ export function buildSubmission(
     inspection_date: String(date),
     inspection_type: String(type),
     answers,
+    submission_id: submissionId,
   }
 }

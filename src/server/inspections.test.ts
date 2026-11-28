@@ -9,6 +9,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import postgres from "postgres";
 import { createInspectionRoutes } from "./inspections";
@@ -155,7 +156,7 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     return row;
   };
 
-  const failing = () => body({ answers: { ...allPass, mulch_layer: "fail" } });
+  const failing = (extra: Record<string, unknown> = {}) => body({ answers: { ...allPass, mulch_layer: "fail" }, ...extra });
 
   for (const [name, broken] of [
     ["the upload fails", boxDown],
@@ -266,6 +267,51 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     await post(body({ answers: {} }));
     const [{ count: afterCount }] = await sql`SELECT count(*)::int AS count FROM inspection`;
     assert.equal(afterCount, before);
+  });
+
+  describe("resending a submission", () => {
+    const rows = async () => {
+      const [r] = await sql`SELECT (SELECT count(*) FROM inspection)::int AS inspections, (SELECT count(*) FROM alert)::int AS alerts`;
+      return r;
+    };
+
+    test("a resend gets the saved inspection back, with no second save, upload or alert", async () => {
+      const submission_id = randomUUID();
+      const before = await rows();
+      const uploaded = uploads.length;
+      const first = await post(failing({ submission_id }));
+      assert.equal(first.status, 201);
+      const firstJson = await first.json();
+      const again = await post(failing({ submission_id }));
+      assert.equal(again.status, 200);
+      assert.deepEqual(await again.json(), firstJson);
+      assert.equal(again.headers.get("location"), `/api/inspections/${firstJson.inspection_id}`);
+      assert.deepEqual(await rows(), { inspections: before.inspections + 1, alerts: before.alerts + 1 });
+      assert.equal(uploads.length, uploaded + 1);
+    });
+
+    test("two copies sent at once are saved once", async () => {
+      const submission_id = randomUUID();
+      const before = await rows();
+      const replies = await Promise.all([post(failing({ submission_id })), post(failing({ submission_id }))]);
+      assert.deepEqual(replies.map((r) => r.status).sort(), [200, 201]);
+      const [a, b] = await Promise.all(replies.map((r) => r.json()));
+      assert.equal(a.inspection_id, b.inspection_id);
+      assert.deepEqual(await rows(), { inspections: before.inspections + 1, alerts: before.alerts + 1 });
+    });
+
+    test("409 when the id was already used for another facility", async () => {
+      const submission_id = randomUUID();
+      assert.equal((await post(body({ submission_id }))).status, 201);
+      const res = await post(body({ submission_id, facility_id: ids.otherFacility }));
+      assert.equal(res.status, 409);
+    });
+
+    test("400 for an id that is not a UUID", async () => {
+      const res = await post(body({ submission_id: "not-a-uuid" }));
+      assert.equal(res.status, 400);
+      assert.ok((await res.json()).fields.submission_id);
+    });
   });
 
   describe("GET /api/inspections/:id/pdf", () => {

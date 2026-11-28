@@ -54,12 +54,16 @@ interface SubmissionBody {
   inspection_date: string;
   inspection_type: string;
   answers: Record<string, unknown>;
+  /** Chosen by the client for this filled-in form; a resend repeats it. */
+  submission_id?: string;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A route parameter that is a positive value fitting the INTEGER id columns. */
 export function parseId(raw: string): number | null {
@@ -80,6 +84,9 @@ function checkBodyShape(body: unknown): { ok: true; body: SubmissionBody } | { o
   if (typeof body.inspection_date !== "string") fields.inspection_date = "must be a YYYY-MM-DD string";
   if (typeof body.inspection_type !== "string") fields.inspection_type = "must be a string";
   if (!isObject(body.answers)) fields.answers = "must be an object keyed by field id";
+  if (body.submission_id !== undefined && (typeof body.submission_id !== "string" || !UUID.test(body.submission_id))) {
+    fields.submission_id = "must be a UUID";
+  }
   if (Object.keys(fields).length > 0) return { ok: false, fields };
   return { ok: true, body: body as unknown as SubmissionBody };
 }
@@ -94,7 +101,7 @@ function checkDate(date: string): string | null {
   return null;
 }
 
-export const problem = (c: Context, status: 400 | 401 | 403 | 404 | 422 | 500 | 502, error: string, fields?: Record<string, string>) =>
+export const problem = (c: Context, status: 400 | 401 | 403 | 404 | 409 | 422 | 500 | 502, error: string, fields?: Record<string, string>) =>
   c.json(fields ? { error, fields } : { error }, status);
 
 /**
@@ -132,6 +139,20 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
     const body = shape.body;
 
     const sql = deps.getSql();
+
+    // A resend of a submission already saved gets the saved inspection back,
+    // with no second upload or alert.
+    if (body.submission_id) {
+      const existing = await findSubmission(sql, body.submission_id);
+      if (existing) {
+        if (existing.facility_id !== body.facility_id || existing.template_id !== body.template_id) {
+          return problem(c, 409, "This submission id was already used for a different inspection", {
+            submission_id: "already used",
+          });
+        }
+        return savedResponse(c, existing);
+      }
+    }
 
     const [facility] = await sql<(ReportFacility & { facility_id: number; type_id: number })[]>`
       SELECT f.facility_id, f.type_id, f.bmp_name, f.bmp_number, t.type_name, f.asset_tag,
@@ -226,11 +247,12 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
         await tx`
           INSERT INTO inspection
             (inspection_id, facility_id, template_id, inspector_id, inspection_date, inspection_type,
-             compliance_status, notes, responses, box_file_id)
+             compliance_status, notes, responses, box_file_id, submission_id)
           OVERRIDING SYSTEM VALUE
           VALUES
             (${inspectionId}, ${facility.facility_id}, ${template.template_id}, ${user.user_id}, ${body.inspection_date},
-             ${body.inspection_type}, ${complianceStatus}, ${notes}, ${tx.json(responses as postgresJson)}, ${boxFileId})
+             ${body.inspection_type}, ${complianceStatus}, ${notes}, ${tx.json(responses as postgresJson)}, ${boxFileId},
+             ${body.submission_id ?? null})
         `;
         if (complianceStatus !== "non-compliant") return null;
         const [alert] = await tx<{ alert_id: number }[]>`
@@ -243,6 +265,11 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
     } catch (err) {
       // The file is in Box with no row pointing at it, so say which one.
       console.error(`Inspection ${inspectionId} was not saved; Box file ${boxFileId} is orphaned:`, err);
+      // The same submission arrived twice at once and the other copy was saved first.
+      const existing = isDuplicateSubmission(err) && body.submission_id
+        ? await findSubmission(sql, body.submission_id)
+        : null;
+      if (existing) return savedResponse(c, existing);
       return problem(c, 500, "The inspection could not be saved. Please try again.");
     }
 
@@ -298,6 +325,47 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
 
   return app;
 }
+
+/** A saved inspection, as a resend of its submission is answered. */
+interface SavedSubmission {
+  inspection_id: number;
+  facility_id: number;
+  template_id: number;
+  compliance_status: string;
+  box_file_id: string | null;
+  responses: FormValues;
+  form_fields: unknown;
+  alert_id: number | null;
+}
+
+function findSubmission(sql: Sql, submissionId: string): Promise<SavedSubmission | undefined> {
+  return sql<SavedSubmission[]>`
+    SELECT i.inspection_id, i.facility_id, i.template_id, i.compliance_status, i.box_file_id,
+           i.responses, t.form_fields,
+           (SELECT a.alert_id FROM alert a WHERE a.inspection_id = i.inspection_id ORDER BY a.alert_id LIMIT 1) AS alert_id
+    FROM inspection i
+    JOIN inspection_template t USING (template_id)
+    WHERE i.submission_id = ${submissionId}
+  `.then(([row]) => row);
+}
+
+/** 200 with the same body the first, successful submission got. */
+function savedResponse(c: Context, saved: SavedSubmission) {
+  const parsed = parseFormFields(saved.form_fields);
+  const failed = parsed.ok ? failedFields(parsed.form, saved.responses) : [];
+  c.header("Location", `/api/inspections/${saved.inspection_id}`);
+  return c.json({
+    inspection_id: saved.inspection_id,
+    compliance_status: saved.compliance_status,
+    failed_items: failed.map((f) => ({ id: f.id, label: f.label })),
+    alert_id: saved.alert_id,
+    box_file_id: saved.box_file_id,
+  }, 200);
+}
+
+const isDuplicateSubmission = (err: unknown) =>
+  (err as { code?: string; constraint_name?: string })?.code === "23505" &&
+  (err as { constraint_name?: string }).constraint_name === "inspection_submission_id_key";
 
 /** The JSON type postgres.js accepts for sql.json(). */
 type postgresJson = Parameters<Sql["json"]>[0];

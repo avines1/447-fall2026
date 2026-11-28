@@ -29,6 +29,17 @@ and Box.
 4. `pnpm dev`. `.env` and `.env.local` are passed to the API at startup, so
    restart it after changing them.
 
+`db/schema.sql` only creates tables, so it does not change a database built
+from an older copy. To bring one up to date, either drop and recreate the
+database and repeat steps 1 and 3, or apply each change by hand:
+
+```sh
+# app_user lost username and password_hash, and gained is_invited and the invitations table:
+# recreate the database for this one.
+# inspection gained submission_id:
+docker exec stormwater-pg psql -U postgres -d stormwater -c "ALTER TABLE inspection ADD COLUMN submission_id UUID UNIQUE"
+```
+
 `seed:facilities` loads `public/mapping/bmp_data.json` and is safe to re-run:
 a facility that already exists is left alone, so edits are not overwritten.
 
@@ -76,13 +87,21 @@ Records a submitted inspection.
   "template_id": 1,
   "inspection_date": "2026-10-26",
   "inspection_type": "routine",
-  "answers": { "debris_trash": "fail", "plant_health": "pass", "notes": "Trash in inlet" }
+  "answers": { "debris_trash": "fail", "plant_health": "pass", "notes": "Trash in inlet" },
+  "submission_id": "0b8f4c1e-6a2d-4e5f-9a7b-3c1d2e4f5a6b"
 }
 ```
 
 `answers` is keyed by the template's field ids (see
 `src/inspections/README.md`). `inspection_type` is one of `routine`,
 `follow-up`, `after-storm`.
+
+`submission_id` is a UUID the app picks for each filled-in form, and repeats
+whenever it resends that form. It is optional, but without it a resend after a
+lost reply would be saved twice. A submission whose id is already saved gets
+the saved inspection back with `200`, and nothing is uploaded or alerted
+again. Two copies that arrive at the same moment are saved once, because the
+column is unique.
 
 What the server does:
 
@@ -108,9 +127,11 @@ What the server does:
 | status | when |
 | --- | --- |
 | `201` | Saved. Body: `inspection_id`, `compliance_status`, `failed_items`, `alert_id` (null when compliant), `box_file_id`. `Location: /api/inspections/:id`. |
-| `400` | Not JSON, over 256 KB, or the wrong shape. `fields` says which. |
+| `200` | This `submission_id` was already saved. Same body and `Location` as its `201`. |
+| `400` | Not JSON, over 256 KB, or the wrong shape (including a `submission_id` that is not a UUID). `fields` says which. |
 | `401` / `403` | Not signed in / account deactivated. |
 | `404` | Facility or template does not exist. |
+| `409` | This `submission_id` was already used for a different facility or template. |
 | `422` | The template is for another facility type, or the answers fail validation. `fields` maps each problem to a message, e.g. `"answers.debris_trash": "This field is required."` |
 | `500` | The stored template is invalid, a failed inspection arrives while `WORK_CONTROL_EMAIL` is unset (it is refused rather than saved without its alert), or the database write failed after the upload. |
 | `502` | The report could not be stored in Box: the upload failed, took over 30 seconds, or Box is not configured. Nothing is saved, so the inspector can retry. The cause is in the server log. |
