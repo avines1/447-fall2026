@@ -9,10 +9,13 @@ const RETRY_MS = 30_000
  * Sends inspections saved offline once the connection is back, and shows how
  * many are waiting. It tries when the app starts, when the browser reports it
  * is online again, and every 30 seconds while any are waiting. Tapping it
- * sends now. Shows nothing when no drafts are waiting.
+ * sends now. Drafts the server refused are counted apart, in red: they wait
+ * for the inspector to fix them in their BMP's panel. Shows nothing when no
+ * drafts are on the device.
  */
 export default function DraftSync() {
   const [waiting, setWaiting] = useState(0)
+  const [refused, setRefused] = useState(0)
   const [sending, setSending] = useState(false)
   const [justSent, setJustSent] = useState(0)
   const clearSent = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -35,7 +38,14 @@ export default function DraftSync() {
 
   useEffect(() => {
     let current = true
-    const recount = () => { listDrafts().then((list) => current && setWaiting(list.length)) }
+    const recount = () => {
+      listDrafts().then((list) => {
+        if (!current) return
+        const notAccepted = list.filter((d) => d.refusal).length
+        setRefused(notAccepted)
+        setWaiting(list.length - notAccepted)
+      })
+    }
     recount()
     const unsubscribe = onDraftsChanged(recount)
     // Send anything left from an earlier visit, once the app has drawn.
@@ -57,19 +67,27 @@ export default function DraftSync() {
     return () => clearInterval(timer)
   }, [waiting, send])
 
-  if (waiting === 0 && justSent === 0) return null
-  if (waiting === 0) {
-    return <span className="insp-sync" role="status">Sent {justSent} {justSent === 1 ? 'inspection' : 'inspections'}</span>
-  }
+  if (waiting === 0 && refused === 0 && justSent === 0) return null
   return (
-    <button
-      type="button"
-      className="insp-sync insp-sync--waiting"
-      onClick={() => send(true)}
-      disabled={sending}
-      title="Inspections saved on this device while offline. Tap to send them now."
-    >
-      {sending ? 'Sending…' : `${waiting} waiting to send`}
-    </button>
+    <>
+      {waiting > 0 ? (
+        <button
+          type="button"
+          className="insp-sync insp-sync--waiting"
+          onClick={() => send(true)}
+          disabled={sending}
+          title="Inspections saved on this device while offline. Tap to send them now."
+        >
+          {sending ? 'Sending…' : `${waiting} waiting to send`}
+        </button>
+      ) : justSent > 0 && (
+        <span className="insp-sync" role="status">Sent {justSent} {justSent === 1 ? 'inspection' : 'inspections'}</span>
+      )}
+      {refused > 0 && (
+        <span className="insp-sync insp-sync--refused" role="status" title="The server did not accept these. Open the BMP to fix or discard them.">
+          {refused} not accepted
+        </span>
+      )}
+    </>
   )
 }

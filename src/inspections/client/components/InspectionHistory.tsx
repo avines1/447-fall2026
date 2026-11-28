@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { INSPECTION_TYPES } from '../../shared/inspection'
 import { CATEGORY_LABELS } from '../../shared/templates/common'
 import { fetchInspectionHistory, fetchInspectionReport } from '../api'
-import { formatSavedAt, listDrafts, onDraftsChanged } from '../offline'
+import { deleteDraft, formatSavedAt, listDrafts, onDraftsChanged } from '../offline'
 import type { Draft } from '../offline'
 import type { ApiError, PastInspection } from '../api'
 import '../inspection.css'
@@ -46,8 +46,16 @@ async function openReport(inspectionId: number): Promise<void> {
  * type, inspector and result. Tapping one with a stored report opens its PDF
  * in a new tab. Changing `version` reloads the list, so the panel can show an
  * inspection it has just saved.
+ *
+ * Inspections saved on the device come first. One the server refused shows
+ * why, with Fix and resend (handed to the panel, which owns the form) and
+ * Discard.
  */
-export default function InspectionHistory({ facilityId, version }: { facilityId: number; version: number }) {
+export default function InspectionHistory({ facilityId, version, onFix }: {
+  facilityId: number
+  version: number
+  onFix: (draft: Draft) => void
+}) {
   const [attempt, setAttempt] = useState(0)
   const [history, setHistory] = useState<History>({ status: 'loading' })
   // This BMP's inspections saved on the device and not yet sent. Read from the
@@ -90,12 +98,27 @@ export default function InspectionHistory({ facilityId, version }: { facilityId:
         <ol className="insp-history-list" aria-label="Waiting to send">
           {drafts.map((d) => (
             <li key={d.submission.submission_id}>
-              <div className="insp-history-item insp-history-item--waiting">
+              <div className={`insp-history-item insp-history-item--${d.refusal ? 'refused' : 'waiting'}`}>
                 <span className="insp-history-date">{formatDate(d.submission.inspection_date)}</span>
                 <span className="insp-history-meta">
                   {CATEGORY_LABELS[d.category] ?? d.category} · {typeLabel(d.submission.inspection_type)} · saved on this device {formatSavedAt(d.savedAt)}
                 </span>
-                <span className="insp-status insp-status--waiting">waiting to send</span>
+                {d.refusal
+                  ? <span className="insp-status insp-status--refused">not accepted</span>
+                  : <span className="insp-status insp-status--waiting">waiting to send</span>}
+                {d.refusal && (
+                  <div className="insp-history-refusal">
+                    <p>{d.refusal.message}</p>
+                    <div className="insp-history-refusal-actions">
+                      <button type="button" className="insp-button" onClick={() => onFix(d)}>Fix and resend</button>
+                      <button type="button" className="insp-button" onClick={() => {
+                        if (window.confirm('Discard this inspection? Its answers will be deleted from this device.')) {
+                          void deleteDraft(d.submission.submission_id)
+                        }
+                      }}>Discard</button>
+                    </div>
+                  </div>
+                )}
               </div>
             </li>
           ))}

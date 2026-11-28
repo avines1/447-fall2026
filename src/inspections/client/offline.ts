@@ -148,6 +148,21 @@ export interface Draft {
   category: string
   /** When it was saved on the device, as an ISO timestamp. */
   savedAt: string
+  /**
+   * Set when the server refused it (a 4xx): sending it unchanged would fail
+   * again, so it is not sent until the inspector fixes or discards it.
+   */
+  refusal?: Refusal
+}
+
+/** Why the server refused a draft. */
+export interface Refusal {
+  status: number
+  message: string
+  /** Field id → problem, when the server rejected individual answers. */
+  fields: Record<string, string>
+  /** When it was refused, as an ISO timestamp. */
+  at: string
 }
 
 /** Run one request on the drafts store; resolves with fallback if the device has no store. */
@@ -176,15 +191,19 @@ export function onDraftsChanged(callback: () => void): () => void {
 
 const draftsChanged = () => window.dispatchEvent(new Event(DRAFTS_CHANGED))
 
-/**
- * Keep an inspection on the device to send later. Saving the same submission
- * again replaces it. Resolves false when the device cannot store it.
- */
-export async function saveDraft(submission: InspectionSubmission, category: string): Promise<boolean> {
-  const draft: Draft = { submission, category, savedAt: new Date().toISOString() }
+async function putDraft(draft: Draft): Promise<boolean> {
   const key = await inDrafts<IDBValidKey | null>('readwrite', (s) => s.put(draft), null)
   if (key !== null) draftsChanged()
   return key !== null
+}
+
+/**
+ * Keep an inspection on the device to send later. Saving the same submission
+ * again replaces it, and clears any refusal. Resolves false when the device
+ * cannot store it.
+ */
+export function saveDraft(submission: InspectionSubmission, category: string): Promise<boolean> {
+  return putDraft({ submission, category, savedAt: new Date().toISOString() })
 }
 
 /** Every draft on the device, oldest first; only one facility's when facilityId is given. */
@@ -204,8 +223,10 @@ export async function deleteDraft(submissionId: string): Promise<void> {
 export interface SendResult {
   /** Drafts the server now has, and that were removed from the device. */
   sent: number
-  /** Drafts still on the device. */
+  /** Drafts still on the device and still to be sent. */
   waiting: number
+  /** Drafts the server refused, kept for the inspector to fix or discard. */
+  refused: number
   /** Whether sending stopped because there is no connection. */
   offline: boolean
 }
@@ -216,8 +237,10 @@ let sending: Promise<SendResult> | null = null
  * Send the waiting drafts, oldest first. A draft the server accepts, or
  * already has (a 200 for its submission id), is removed. Sending stops at
  * the first one that cannot reach the server, to try again later. One the
- * server refuses is kept on the device. Calls made while sending is under
- * way share that run, so a draft is never sent twice at once.
+ * server refuses (a 4xx) is kept, marked with the reason, and skipped from
+ * then on; a server failure (a 5xx, such as Box being down) is retried next
+ * time. Calls made while sending is under way share that run, so a draft is
+ * never sent twice at once.
  */
 // TODO(auth): a draft sent hours later needs a fresh Auth0 token (UFW-30).
 export function sendDrafts(): Promise<SendResult> {
@@ -225,6 +248,7 @@ export function sendDrafts(): Promise<SendResult> {
     let sent = 0
     let offline = false
     for (const draft of await listDrafts()) {
+      if (draft.refusal) continue
       try {
         await submitInspection(draft.submission)
         await deleteDraft(draft.submission.submission_id)
@@ -234,10 +258,14 @@ export function sendDrafts(): Promise<SendResult> {
           offline = true
           break
         }
-        // Refused by the server: kept on the device.
+        if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+          await putDraft({ ...draft, refusal: { status: err.status, message: err.message, fields: err.fields, at: new Date().toISOString() } })
+        }
       }
     }
-    return { sent, waiting: (await listDrafts()).length, offline }
+    const left = await listDrafts()
+    const refused = left.filter((d) => d.refusal).length
+    return { sent, waiting: left.length - refused, refused, offline }
   })().finally(() => { sending = null })
   return sending
 }

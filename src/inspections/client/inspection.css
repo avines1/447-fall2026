@@ -406,3 +406,33 @@
   outline: 3px solid #000;
   outline-offset: 2px;
 }
+
+.insp-sync--refused {
+  background: #c8102e;
+  color: #fff;
+}
+
+/* A draft the server refused: kept until it is fixed or discarded. */
+.insp-history-item--refused {
+  border-left: 4px solid #c8102e;
+}
+
+.insp-status--refused {
+  background: #c8102e;
+}
+
+.insp-history-refusal {
+  flex-basis: 100%;
+}
+
+.insp-history-refusal p {
+  margin: 4px 0 8px;
+  color: var(--insp-fail);
+  font-weight: 600;
+}
+
+.insp-history-refusal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

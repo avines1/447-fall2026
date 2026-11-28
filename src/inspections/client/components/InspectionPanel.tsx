@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import InspectionForm from './InspectionForm'
 import InspectionHistory from './InspectionHistory'
-import { buildSubmission, detailDefaults, newSubmissionId, withInspectionDetails } from '../../shared/inspection'
-import { allFields } from '../../shared/formFields'
+import { DETAIL_FIELD_IDS, buildSubmission, detailDefaults, newSubmissionId, withInspectionDetails } from '../../shared/inspection'
+import { allFields, parseFormFields } from '../../shared/formFields'
 import type { InspectedFacility } from '../../shared/inspection'
 import { CATEGORY_LABELS } from '../../shared/templates/common'
 import { ApiError, submitInspection } from '../api'
 import type { ApiTemplate, SavedInspection } from '../api'
-import { formatSavedAt, loadTemplates, saveDraft } from '../offline'
+import { deleteDraft, formatSavedAt, loadTemplates, saveDraft } from '../offline'
+import type { Draft } from '../offline'
 import '../inspection.css'
 
 /** Where the facility's database id stands: still loading, failed, or known. */
@@ -55,7 +56,9 @@ export default function InspectionPanel({
   const [templates, setTemplates] = useState<Templates>({ status: 'loading' })
   const [templateId, setTemplateId] = useState<number>()
   const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState<{ message: string; details: string[] } | null>(null)
+  const [submitError, setSubmitError] = useState<{ title?: string; message: string; details: string[] } | null>(null)
+  // A draft the server refused, reopened in the form for the inspector to fix.
+  const [fixing, setFixing] = useState<Draft | null>(null)
   const [saved, setSaved] = useState<SavedInspection | null>(null)
   // Set when the inspection was kept on the device because there was no connection.
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null)
@@ -86,6 +89,34 @@ export default function InspectionPanel({
   }, [facilityId, loadAttempt])
 
   const list = templates.status === 'ready' ? templates.templates : []
+
+  /** Reopen a refused draft in its form, with its answers and the server's reasons. */
+  const fix = (draft: Draft) => {
+    setSaved(null)
+    setDraftSavedAt(null)
+    const draftTemplate = list.find((t) => t.template_id === draft.submission.template_id)
+    if (!draftTemplate) {
+      setFixing(null)
+      setSubmitError({ message: "This inspection's form is no longer available here, so it cannot be fixed. Discard it instead.", details: [] })
+      return
+    }
+    const parsed = parseFormFields(withInspectionDetails(draftTemplate.form_fields))
+    const label = (key: string) => {
+      const id = key.replace(/^answers\./, '')
+      return (parsed.ok && allFields(parsed.form).find((f) => f.id === id)?.label) || key
+    }
+    const refusal = draft.refusal
+    setTemplateId(draftTemplate.template_id)
+    // A 409 means the id was used for another inspection, so the fix needs a new one.
+    setSubmissionId(refusal?.status === 409 ? newSubmissionId() : draft.submission.submission_id)
+    setFixing(draft)
+    setSubmitError({
+      title: 'Fix this inspection, then resend it.',
+      message: refusal?.message ?? '',
+      details: Object.entries(refusal?.fields ?? {}).map(([key, problem]) => `${label(key)}: ${problem}`),
+    })
+    requestAnimationFrame(() => document.getElementById('insp-submit-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+  }
   const template = list.find((t) => t.template_id === templateId) ?? null
 
   const location = facility.latitude !== null && facility.longitude !== null
@@ -183,30 +214,42 @@ export default function InspectionPanel({
           </p>
         )}
         {submitError && (
-          <div className="insp-form insp-form--broken" role="alert">
-            <p><strong>The inspection was not saved.</strong> {submitError.message}</p>
+          <div id="insp-submit-error" className="insp-form insp-form--broken" role="alert">
+            <p><strong>{submitError.title ?? 'The inspection was not saved.'}</strong> {submitError.message}</p>
             {submitError.details.length > 0 && (
               <ul>{submitError.details.map((d) => <li key={d}>{d}</li>)}</ul>
             )}
           </div>
         )}
         <InspectionForm
-          key={template.template_id}
+          key={`${template.template_id}:${submissionId}`}
           formFields={withInspectionDetails(template.form_fields)}
-          initialValues={detailDefaults()}
+          initialValues={fixing && fixing.submission.template_id === template.template_id
+            ? {
+              ...fixing.submission.answers,
+              [DETAIL_FIELD_IDS.date]: fixing.submission.inspection_date,
+              [DETAIL_FIELD_IDS.type]: fixing.submission.inspection_type,
+            }
+            : detailDefaults()}
           submitting={submitting}
           onCancel={onClose}
           onSubmit={async (values, form) => {
             setSubmitting(true)
             setSubmitError(null)
             const submission = buildSubmission(values, facilityId, template.template_id, submissionId)
+            // The refused draft this form is fixing, replaced once the fix is sent or saved.
+            const fixedId = fixing?.submission.submission_id
             try {
               setSaved(await submitInspection(submission))
+              if (fixedId) await deleteDraft(fixedId)
+              setFixing(null)
               setHistoryVersion((n) => n + 1)
             } catch (err) {
               // No connection: keep it on the device to send later. Any other
               // failure is shown, since sending it again would not help.
               if (err instanceof ApiError && err.status === 0 && await saveDraft(submission, template.category)) {
+                if (fixedId && fixedId !== submission.submission_id) await deleteDraft(fixedId)
+                setFixing(null)
                 setDraftSavedAt(new Date().toISOString())
                 setHistoryVersion((n) => n + 1)
                 return
@@ -243,7 +286,7 @@ export default function InspectionPanel({
         ))}
       </dl>
 
-      {facilityId !== null && <InspectionHistory facilityId={facilityId} version={historyVersion} />}
+      {facilityId !== null && <InspectionHistory facilityId={facilityId} version={historyVersion} onFix={fix} />}
 
       {list.length > 1 && !saved && !draftSavedAt && (
         <div className="insp-categories">
@@ -259,6 +302,7 @@ export default function InspectionPanel({
                 onClick={() => {
                   setTemplateId(t.template_id)
                   setSubmitError(null)
+                  setFixing(null)
                   setSubmissionId(newSubmissionId())
                 }}
               >
