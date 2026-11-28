@@ -7,7 +7,7 @@ import type { InspectedFacility } from '../../shared/inspection'
 import { CATEGORY_LABELS } from '../../shared/templates/common'
 import { ApiError, submitInspection } from '../api'
 import type { ApiTemplate, SavedInspection } from '../api'
-import { formatSavedAt, loadTemplates } from '../offline'
+import { formatSavedAt, loadTemplates, saveDraft } from '../offline'
 import '../inspection.css'
 
 /** Where the facility's database id stands: still loading, failed, or known. */
@@ -57,6 +57,8 @@ export default function InspectionPanel({
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<{ message: string; details: string[] } | null>(null)
   const [saved, setSaved] = useState<SavedInspection | null>(null)
+  // Set when the inspection was kept on the device because there was no connection.
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null)
   // One id per filled-in form: pressing Submit again after a failure resends
   // the same id, so the server saves the inspection at most once. A new form
   // (another category, or New inspection) gets a new id.
@@ -128,6 +130,23 @@ export default function InspectionPanel({
         </div>
       )
     }
+    if (draftSavedAt) {
+      return (
+        <div className="insp-form insp-result" role="status">
+          <p>
+            <strong>Saved on this device</strong> on {formatSavedAt(draftSavedAt)}{' '}
+            <span className="insp-status insp-status--waiting">waiting to send</span>
+          </p>
+          <p>There is no connection, so the inspection has not reached the server yet. It is kept on this device until it is sent.</p>
+          <div className="insp-actions">
+            <button type="button" className="insp-button" onClick={() => {
+              setDraftSavedAt(null)
+              setSubmissionId(newSubmissionId())
+            }}>New inspection</button>
+          </div>
+        </div>
+      )
+    }
     if (saved) {
       return (
         <div className="insp-form insp-result" role="status">
@@ -180,10 +199,18 @@ export default function InspectionPanel({
           onSubmit={async (values, form) => {
             setSubmitting(true)
             setSubmitError(null)
+            const submission = buildSubmission(values, facilityId, template.template_id, submissionId)
             try {
-              setSaved(await submitInspection(buildSubmission(values, facilityId, template.template_id, submissionId)))
+              setSaved(await submitInspection(submission))
               setHistoryVersion((n) => n + 1)
             } catch (err) {
+              // No connection: keep it on the device to send later. Any other
+              // failure is shown, since sending it again would not help.
+              if (err instanceof ApiError && err.status === 0 && await saveDraft(submission, template.category)) {
+                setDraftSavedAt(new Date().toISOString())
+                setHistoryVersion((n) => n + 1)
+                return
+              }
               const { message, fields } = err as ApiError
               const label = (key: string) =>
                 allFields(form).find((f) => f.id === key.replace(/^answers\./, ''))?.label ?? key
@@ -218,7 +245,7 @@ export default function InspectionPanel({
 
       {facilityId !== null && <InspectionHistory facilityId={facilityId} version={historyVersion} />}
 
-      {list.length > 1 && !saved && (
+      {list.length > 1 && !saved && !draftSavedAt && (
         <div className="insp-categories">
           <span className="insp-label" id="insp-category-label">Inspection</span>
           <div className="insp-choices" role="group" aria-labelledby="insp-category-label">

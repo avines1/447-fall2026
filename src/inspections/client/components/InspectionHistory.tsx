@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { INSPECTION_TYPES } from '../../shared/inspection'
 import { CATEGORY_LABELS } from '../../shared/templates/common'
 import { fetchInspectionHistory, fetchInspectionReport } from '../api'
+import { formatSavedAt, listDrafts } from '../offline'
+import type { Draft } from '../offline'
 import type { ApiError, PastInspection } from '../api'
 import '../inspection.css'
 
@@ -48,6 +50,9 @@ async function openReport(inspectionId: number): Promise<void> {
 export default function InspectionHistory({ facilityId, version }: { facilityId: number; version: number }) {
   const [attempt, setAttempt] = useState(0)
   const [history, setHistory] = useState<History>({ status: 'loading' })
+  // This BMP's inspections saved on the device and not yet sent. Read from the
+  // device, so they show even when the server's list cannot load.
+  const [drafts, setDrafts] = useState<Draft[]>([])
   const [opening, setOpening] = useState<number | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
 
@@ -69,12 +74,28 @@ export default function InspectionHistory({ facilityId, version }: { facilityId:
       (inspections) => current && setHistory({ status: 'ready', inspections }),
       (err: ApiError) => current && setHistory({ status: 'error', message: err.message }),
     )
+    listDrafts(facilityId).then((list) => current && setDrafts(list))
     return () => { current = false }
   }, [facilityId, version, attempt])
 
   return (
     <section className="insp-form insp-history" aria-labelledby="insp-history-title">
       <span id="insp-history-title" className="insp-section-title">Past inspections</span>
+      {drafts.length > 0 && (
+        <ol className="insp-history-list" aria-label="Waiting to send">
+          {drafts.map((d) => (
+            <li key={d.submission.submission_id}>
+              <div className="insp-history-item insp-history-item--waiting">
+                <span className="insp-history-date">{formatDate(d.submission.inspection_date)}</span>
+                <span className="insp-history-meta">
+                  {CATEGORY_LABELS[d.category] ?? d.category} · {typeLabel(d.submission.inspection_type)} · saved on this device {formatSavedAt(d.savedAt)}
+                </span>
+                <span className="insp-status insp-status--waiting">waiting to send</span>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
       {history.status === 'loading' && <p className="insp-empty">Loading past inspections…</p>}
       {history.status === 'error' && (
         <div role="alert">
@@ -85,7 +106,7 @@ export default function InspectionHistory({ facilityId, version }: { facilityId:
           }}>Try again</button>
         </div>
       )}
-      {history.status === 'ready' && history.inspections.length === 0 && (
+      {history.status === 'ready' && history.inspections.length === 0 && drafts.length === 0 && (
         <p className="insp-empty">No inspections have been recorded for this BMP yet.</p>
       )}
       {history.status === 'ready' && history.inspections.length > 0 && (

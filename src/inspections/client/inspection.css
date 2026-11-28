@@ -277,6 +277,12 @@
   background: #c8102e;
 }
 
+/* Black on gold: the gold is too light for white text. */
+.insp-status--waiting {
+  background: #fdb515;
+  color: #000;
+}
+
 .insp-result p + p {
   margin-top: 8px;
 }
@@ -364,4 +370,9 @@
   padding: 8px 12px;
   border-left: 4px solid var(--insp-gold, #fdb515);
   background: var(--code-bg);
+}
+
+/* A draft saved on the device, not yet sent. */
+.insp-history-item--waiting {
+  border-left: 4px solid #fdb515;
 }

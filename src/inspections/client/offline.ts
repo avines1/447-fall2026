@@ -9,14 +9,20 @@
  * them. After the facility list loads, cacheAllTemplates fetches each type's
  * forms once, so a form opens offline even for a BMP never opened before.
  *
+ * It also keeps drafts: inspections finished while offline, waiting to be
+ * sent. A draft is the exact body POST /api/inspections will receive, so its
+ * submission id makes a resend safe (the server saves it once).
+ *
  * Without IndexedDB (private browsing, some webviews) nothing is saved and
  * every load behaves as it would without this module.
  */
 import { ApiError, fetchFacilities, fetchTemplates } from './api'
 import type { ApiTemplate, FacilitySummary } from './api'
+import type { InspectionSubmission } from '../shared/inspection'
 
 const DB_NAME = 'umbc-bmp-inspections-v1'
 const STORE = 'cache'
+const DRAFTS = 'drafts'
 
 interface Saved<T> {
   key: string
@@ -38,8 +44,13 @@ function openDb(): Promise<IDBDatabase | null> {
   dbPromise ??= new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') return resolve(null)
     try {
-      const req = indexedDB.open(DB_NAME, 1)
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'key' })
+      // Version 2 added the drafts store; a version 1 database keeps its cache.
+      const req = indexedDB.open(DB_NAME, 2)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'key' })
+        if (!db.objectStoreNames.contains(DRAFTS)) db.createObjectStore(DRAFTS, { keyPath: 'submission.submission_id' })
+      }
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => resolve(null)
     } catch {
@@ -127,6 +138,55 @@ export async function cacheAllTemplates(facilities: FacilitySummary[]): Promise<
       // Offline or refused: keep what is saved.
     }
   }))
+}
+
+/** An inspection finished offline, waiting to be sent. */
+export interface Draft {
+  /** The body POST /api/inspections will receive. */
+  submission: InspectionSubmission
+  /** The template's category, for listing the draft. */
+  category: string
+  /** When it was saved on the device, as an ISO timestamp. */
+  savedAt: string
+}
+
+/** Run one request on the drafts store; resolves with fallback if the device has no store. */
+async function inDrafts<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest, fallback: T): Promise<T> {
+  const db = await openDb()
+  if (!db) return fallback
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(DRAFTS, mode)
+      const req = run(tx.objectStore(DRAFTS))
+      tx.oncomplete = () => resolve(req.result as T)
+      tx.onerror = () => resolve(fallback)
+    } catch {
+      resolve(fallback)
+    }
+  })
+}
+
+/**
+ * Keep an inspection on the device to send later. Saving the same submission
+ * again replaces it. Resolves false when the device cannot store it.
+ */
+export async function saveDraft(submission: InspectionSubmission, category: string): Promise<boolean> {
+  const draft: Draft = { submission, category, savedAt: new Date().toISOString() }
+  const key = await inDrafts<IDBValidKey | null>('readwrite', (s) => s.put(draft), null)
+  return key !== null
+}
+
+/** Every draft on the device, oldest first; only one facility's when facilityId is given. */
+export async function listDrafts(facilityId?: number): Promise<Draft[]> {
+  const all = await inDrafts<Draft[]>('readonly', (s) => s.getAll(), [])
+  return all
+    .filter((d) => facilityId === undefined || d.submission.facility_id === facilityId)
+    .sort((a, b) => a.savedAt.localeCompare(b.savedAt))
+}
+
+/** Remove a draft once it has been sent. */
+export async function deleteDraft(submissionId: string): Promise<void> {
+  await inDrafts('readwrite', (s) => s.delete(submissionId), undefined)
 }
 
 /** "Nov 18, 2026, 2:05 PM", for telling the inspector how old a saved copy is. */
