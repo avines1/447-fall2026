@@ -46,7 +46,7 @@ CREATE TABLE app_user (
     is_invited     BOOLEAN NOT NULL DEFAULT TRUE, -- if the user is invited, they are initialized in the table when they are invited
     role           TEXT NOT NULL DEFAULT 'inspector'
                    CHECK (role IN ('inspector', 'admin')),
-    is_active      BOOLEAN NOT NULL DEFAULT TRUE,  -- deactivate, don't delete
+    is_active      BOOLEAN NOT NULL DEFAULT FALSE,  -- deactivate, don't delete
     last_login_at  TIMESTAMPTZ
 );
 
