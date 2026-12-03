@@ -1,9 +1,9 @@
 import { Hono } from 'hono'
 import { getSql } from './db'
 import { defaultResolveUser } from './auth'
-import { createFacilityRoutes } from './facilities'
-import { BoxStorageService } from './box_storage_service'
-import { createInspectionRoutes } from './inspections'
+import { createFacilityRoutes } from './routes/facilities'
+import { BoxStorageService } from './services/box_storage_service'
+import { createInspectionRoutes } from './routes/inspections'
 
 const app = new Hono()
 

@@ -6,7 +6,7 @@
  * Connects and logs in first, so a wrong host or password is reported before
  * anything is sent. With EMAIL_TRANSPORT=log the email is printed instead.
  */
-import { EmailService } from "../email_service";
+import { EmailService } from "../services/email_service";
 
 const to = process.argv[2];
 if (!to) {

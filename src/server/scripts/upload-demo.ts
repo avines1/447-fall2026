@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
-import { BoxStorageService } from "../box_storage_service";
+import { BoxStorageService } from "../services/box_storage_service";
 
 const filePath = process.argv[2];
 if (!filePath) {

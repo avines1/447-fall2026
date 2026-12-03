@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import type { Sql } from "./db";
-import type { ResolveUser } from "./auth";
-import { parseId, problem } from "./inspections";
+import type { Sql } from "../db";
+import type { ResolveUser } from "../auth";
+import { parseId, problem } from "./http";
 
 export interface FacilityRouteDeps {
   getSql: () => Sql;

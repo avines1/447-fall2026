@@ -4,6 +4,19 @@ Hono, run inside the Vite dev server for every path under `/api/`
 (`vite.config.ts`). It is the only part of the app that talks to PostgreSQL
 and Box.
 
+## Layout
+
+| path | what is in it |
+| --- | --- |
+| `index.ts` | The Hono app: mounts each route group under `/api/` and builds the shared services. |
+| `db.ts`, `auth.ts` | The database connection, and who is signed in. |
+| `routes/` | One file per route group (`facilities.ts`, `inspections.ts`) with its tests, plus `http.ts`, helpers they share. New routes (admin, invitations) go here. |
+| `services/` | Connections to outside services: Box (`box_storage_service.ts`) and email (`email_service.ts`). |
+| `reports/` | The inspection report PDF. |
+| `scripts/` | Scripts run by hand: `sample-pdf.ts`, `upload-demo.ts`, `send-test-email.ts`. |
+
+Seeds and the schema live in `db/` at the repository root.
+
 ## Local setup
 
 1. Start PostgreSQL. With Docker:
@@ -179,7 +192,7 @@ pnpm exec tsx --env-file=.env src/server/scripts/upload-demo.ts <path-to-file>
 
 ## Sending email
 
-`email_service.ts` is the server's one way to send email, through
+`services/email_service.ts` is the server's one way to send email, through
 [nodemailer](https://nodemailer.com/). Failed-inspection alerts to Work Control
 and the administrator's invitations both go through it, so they share one
 sender address and one set of settings. Don't create a second nodemailer
@@ -189,8 +202,8 @@ What was added:
 
 | file | what it is |
 | --- | --- |
-| `src/server/email_service.ts` | `EmailService` (sends), `EmailSender` (the interface routes depend on), `getEmailService()` (the one shared instance, built from `.env` on first use). |
-| `src/server/email_service.test.ts` | Tests for the settings and for sending. |
+| `src/server/services/email_service.ts` | `EmailService` (sends), `EmailSender` (the interface routes depend on), `getEmailService()` (the one shared instance, built from `.env` on first use). |
+| `src/server/services/email_service.test.ts` | Tests for the settings and for sending. |
 | `src/server/scripts/send-test-email.ts` | `pnpm email:test <address>`: logs in and sends one test email. |
 | `.env.example` | The email settings, under "Email". |
 
@@ -256,8 +269,8 @@ and pass `getEmailService` in `index.ts`. Tests then pass a fake that records
 what would have been sent.
 
 ```ts
-// your route file
-import type { EmailSender } from "./email_service";
+// your route file, in src/server/routes/
+import type { EmailSender } from "../services/email_service";
 
 export function createAdminRoutes(deps: {
   getSql: () => Sql;
@@ -276,7 +289,7 @@ export function createAdminRoutes(deps: {
 
 ```ts
 // index.ts
-import { getEmailService } from "./email_service";
+import { getEmailService } from "./services/email_service";
 
 app.route("/api/admin", createAdminRoutes({ getSql, resolveUser: defaultResolveUser(getSql), getEmail: getEmailService }));
 ```

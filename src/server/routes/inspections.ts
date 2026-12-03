@@ -1,19 +1,20 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Context } from "hono";
-import type { Sql } from "./db";
-import type { ResolveUser } from "./auth";
+import type { Sql } from "../db";
+import type { ResolveUser } from "../auth";
+import { parseId, problem } from "./http";
 import {
   allFields,
   failedFields,
   initialFormValues,
   parseFormFields,
   validateFormValues,
-} from "../inspections/shared/formFields";
-import type { FormValues } from "../inspections/shared/formFields";
-import { DETAIL_FIELD_IDS, withInspectionDetails } from "../inspections/shared/inspection";
-import { renderInspectionPdf } from "./reports/inspectionPdf";
-import type { ReportFacility } from "./reports/inspectionPdf";
+} from "../../inspections/shared/formFields";
+import type { FormValues } from "../../inspections/shared/formFields";
+import { DETAIL_FIELD_IDS, withInspectionDetails } from "../../inspections/shared/inspection";
+import { renderInspectionPdf } from "../reports/inspectionPdf";
+import type { ReportFacility } from "../reports/inspectionPdf";
 
 /** Where inspection reports are kept; BoxStorageService in the running app. */
 export interface ReportStorage {
@@ -65,13 +66,6 @@ const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) >
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A route parameter that is a positive value fitting the INTEGER id columns. */
-export function parseId(raw: string): number | null {
-  if (!/^[1-9]\d*$/.test(raw)) return null;
-  const id = Number(raw);
-  return id <= 2147483647 ? id : null;
-}
-
 /**
  * Check the body's shape. Field-level checks (required answers, valid choices,
  * date format) happen later against the template. Returns field → message.
@@ -100,9 +94,6 @@ function checkDate(date: string): string | null {
   if (date > tomorrow.toISOString().slice(0, 10)) return "cannot be in the future";
   return null;
 }
-
-export const problem = (c: Context, status: 400 | 401 | 403 | 404 | 409 | 422 | 500 | 502, error: string, fields?: Record<string, string>) =>
-  c.json(fields ? { error, fields } : { error }, status);
 
 /**
  * POST /api/inspections: record a submitted inspection.

@@ -12,7 +12,7 @@ import { readFile } from "node:fs/promises";
 import { Hono } from "hono";
 import postgres from "postgres";
 import { createFacilityRoutes } from "./facilities";
-import type { AppUser } from "./auth";
+import type { AppUser } from "../auth";
 
 const url = process.env.TEST_DATABASE_URL;
 const schema = `test_facilities_${Date.now()}`;
@@ -29,7 +29,7 @@ describe("GET /api/facilities", { skip: url ? false : "TEST_DATABASE_URL not set
     await admin.end();
     sql = postgres(url!, { connection: { search_path: schema }, onnotice: () => {} });
     // schema.sql has its own BEGIN/COMMIT (for psql); postgres.js needs sql.begin instead.
-    const ddl = (await readFile(new URL("../../db/schema.sql", import.meta.url), "utf8"))
+    const ddl = (await readFile(new URL("../../../db/schema.sql", import.meta.url), "utf8"))
       .replace(/^\s*(BEGIN|COMMIT);\s*$/gm, "");
     await sql.begin((tx) => tx.unsafe(ddl));
 
