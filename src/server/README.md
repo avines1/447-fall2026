@@ -17,7 +17,8 @@ and Box.
 2. Copy `.env.example` to `.env` (git-ignored) and fill it in. `DATABASE_URL`
    is already right for the container above. Saving an inspection also needs
    `WORK_CONTROL_EMAIL` and the Box settings; see
-   [Storing reports in Box](#storing-reports-in-box).
+   [Storing reports in Box](#storing-reports-in-box). For email, set
+   `EMAIL_TRANSPORT=log` or a Gmail account; see [Sending email](#sending-email).
 
 3. Load the inspection templates, the dev user and the facilities:
 
@@ -175,6 +176,125 @@ inspection (this leaves the file in the Box folder):
 ```sh
 pnpm exec tsx --env-file=.env src/server/scripts/upload-demo.ts <path-to-file>
 ```
+
+## Sending email
+
+`email_service.ts` is the server's one way to send email, through
+[nodemailer](https://nodemailer.com/). Failed-inspection alerts to Work Control
+and the administrator's invitations both go through it, so they share one
+sender address and one set of settings. Don't create a second nodemailer
+transport anywhere else.
+
+What was added:
+
+| file | what it is |
+| --- | --- |
+| `src/server/email_service.ts` | `EmailService` (sends), `EmailSender` (the interface routes depend on), `getEmailService()` (the one shared instance, built from `.env` on first use). |
+| `src/server/email_service.test.ts` | Tests for the settings and for sending. |
+| `src/server/scripts/send-test-email.ts` | `pnpm email:test <address>`: logs in and sends one test email. |
+| `.env.example` | The email settings, under "Email". |
+
+### Setting up your `.env`
+
+Pick one.
+
+**Print emails instead of sending them** (no account needed). Every email shows
+up in the `pnpm dev` console, so you can work on email features without one.
+
+```
+EMAIL_TRANSPORT=log
+```
+
+**Send real email from a Gmail account.** Each developer uses their own Gmail
+and app password. Never share the password or commit it; `.env` is git-ignored.
+
+1. Turn on 2-Step Verification for the Gmail account
+   (myaccount.google.com/signinoptions/two-step-verification). App passwords
+   need it.
+2. Create an app password at **myaccount.google.com/apppasswords** (it is no
+   longer listed in the Security menu, so use the link). Name it anything, e.g.
+   "Stormwater Map", and copy the 16 characters it shows once.
+3. In `.env`:
+
+   ```
+   EMAIL_TRANSPORT=smtp
+   EMAIL_FROM=UMBC Stormwater Map <you@gmail.com>
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=you@gmail.com
+   SMTP_PASS=the16characterapppassword
+   ```
+
+   `EMAIL_FROM` must be the same Gmail address as `SMTP_USER`; Gmail replaces
+   any other address. The name before it is what recipients see.
+4. Check it, sending to an address you can read:
+
+   ```sh
+   pnpm email:test you@umbc.edu
+   ```
+
+   It logs in first, so a wrong password fails before anything is sent. The
+   first email may land in spam. Restart `pnpm dev` after changing `.env`.
+
+All the settings:
+
+| variable | use |
+| --- | --- |
+| `EMAIL_TRANSPORT` | `smtp` to send, or `log` to print each email in the console instead. |
+| `EMAIL_FROM` | The sender, e.g. `UMBC Stormwater Map <you@gmail.com>`. Required for `smtp`. |
+| `SMTP_HOST`, `SMTP_PORT` | The SMTP server. Gmail: `smtp.gmail.com`, `587`. The port defaults to 587 (STARTTLS). |
+| `SMTP_SECURE` | `true` for implicit TLS. Defaults to true only on port 465, so leave it out for Gmail. |
+| `SMTP_USER`, `SMTP_PASS` | The account's login. For Gmail this is the app password, not the account password. |
+
+Missing or wrong settings don't stop the app from starting. The error appears
+when something tries to send, and it names what is missing.
+
+### Sending an email from a route (invitations, alerts)
+
+Take an `EmailSender` as a route dependency, the way routes take Box storage,
+and pass `getEmailService` in `index.ts`. Tests then pass a fake that records
+what would have been sent.
+
+```ts
+// your route file
+import type { EmailSender } from "./email_service";
+
+export function createAdminRoutes(deps: {
+  getSql: () => Sql;
+  resolveUser: ResolveUser;
+  getEmail: () => EmailSender;
+}) {
+  // in a handler:
+  await deps.getEmail().send({
+    to: invitee.email,
+    subject: "You're invited to the UMBC Stormwater Map",
+    text: `Hi ${invitee.name},\n\nSign in here: ${link}`, // always give plain text
+    html: "…", // optional; escape anything a user typed
+  });
+}
+```
+
+```ts
+// index.ts
+import { getEmailService } from "./email_service";
+
+app.route("/api/admin", createAdminRoutes({ getSql, resolveUser: defaultResolveUser(getSql), getEmail: getEmailService }));
+```
+
+```ts
+// in a test: nothing is sent
+const sent: EmailMessage[] = [];
+const getEmail = () => ({
+  send: async (m: EmailMessage) => { sent.push(m); return { messageId: "test", accepted: [String(m.to)], rejected: [] }; },
+});
+```
+
+`send` resolves with the message id and the accepted and rejected addresses.
+It throws when the email can't be sent (bad login, server unreachable, no
+recipient), and the error never includes the password or the server's reply.
+Each send gives up after 30 seconds. Decide what your route does on failure:
+for example, keep the invitation row and let the admin resend, rather than
+failing the whole request.
 
 ## Inspection report PDF
 
