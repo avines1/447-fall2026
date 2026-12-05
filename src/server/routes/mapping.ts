@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import type { Sql } from "../../db";
-import type { ResolveUser } from "../../auth";
+import type { Sql } from "../db";
+import type { ResolveUser } from "../auth";
 import { problem } from "./http";
 import { mappingHash } from "../mappingDigest";
 import type { MappingRow } from "../mappingDigest";
