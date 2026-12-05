@@ -4,6 +4,20 @@ Hono, run inside the Vite dev server for every path under `/api/`
 (`vite.config.ts`). It is the only part of the app that talks to PostgreSQL
 and Box.
 
+## Layout
+
+| path | what is in it |
+| --- | --- |
+| `index.ts` | The Hono app: mounts each route group under `/api/` and builds the shared services. |
+| `db.ts`, `auth.ts` | The database connection, and who is signed in. |
+| `routes/` | One file per route group (`facilities.ts`, `inspections.ts`) with its tests, plus `http.ts`, helpers they share. New routes (admin, invitations) go here. |
+| `services/` | Connections to outside services: Box (`box_storage_service.ts`) and email (`email_service.ts`). |
+| `alerts/` | The Work Control email for a failed inspection: what it says (`alertEmail.ts`), and sending, recording and retrying it (`sendAlert.ts`). |
+| `reports/` | The inspection report PDF. |
+| `scripts/` | Scripts run by hand: `sample-pdf.ts`, `upload-demo.ts`, `send-test-email.ts`. |
+
+Seeds and the schema live in `db/` at the repository root.
+
 ## Local setup
 
 1. Start PostgreSQL. With Docker:
@@ -17,7 +31,8 @@ and Box.
 2. Copy `.env.example` to `.env` (git-ignored) and fill it in. `DATABASE_URL`
    is already right for the container above. Saving an inspection also needs
    `WORK_CONTROL_EMAIL` and the Box settings; see
-   [Storing reports in Box](#storing-reports-in-box).
+   [Storing reports in Box](#storing-reports-in-box). For email, set
+   `EMAIL_TRANSPORT=log` or a Gmail account; see [Sending email](#sending-email).
 
 3. Load the inspection templates, the dev user and the facilities:
 
@@ -123,10 +138,13 @@ What the server does:
    in `inspection.responses`, and the `notes` answer also goes in
    `inspection.notes`). When the inspection is non-compliant, it also inserts a
    `pending` alert to `WORK_CONTROL_EMAIL`.
+7. If the inspection failed, the alert is emailed to Work Control
+   ([Work Control alerts](#work-control-alerts)). The inspection is already
+   saved, so a failed email does not fail the request.
 
 | status | when |
 | --- | --- |
-| `201` | Saved. Body: `inspection_id`, `compliance_status`, `failed_items`, `alert_id` (null when compliant), `box_file_id`. `Location: /api/inspections/:id`. |
+| `201` | Saved. Body: `inspection_id`, `compliance_status`, `failed_items`, `alert_id` and `alert_status` (`sent`, or `failed` / `pending` when the email has not gone yet; both null when compliant), `box_file_id`. `Location: /api/inspections/:id`. |
 | `200` | This `submission_id` was already saved. Same body and `Location` as its `201`. |
 | `400` | Not JSON, over 256 KB, or the wrong shape (including a `submission_id` that is not a UUID). `fields` says which. |
 | `401` / `403` | Not signed in / account deactivated. |
@@ -136,7 +154,6 @@ What the server does:
 | `500` | The stored template is invalid, a failed inspection arrives while `WORK_CONTROL_EMAIL` is unset (it is refused rather than saved without its alert), or the database write failed after the upload. |
 | `502` | The report could not be stored in Box: the upload failed, took over 30 seconds, or Box is not configured. Nothing is saved, so the inspector can retry. The cause is in the server log. |
 
-Not done yet: sending the Work Control email, so alerts stay `pending`.
 
 ## GET /api/inspections/:id/pdf
 
@@ -175,6 +192,165 @@ inspection (this leaves the file in the Box folder):
 ```sh
 pnpm exec tsx --env-file=.env src/server/scripts/upload-demo.ts <path-to-file>
 ```
+
+## Sending email
+
+`services/email_service.ts` is the server's one way to send email, through
+[nodemailer](https://nodemailer.com/). Failed-inspection alerts to Work Control
+and the administrator's invitations both go through it, so they share one
+sender address and one set of settings. Don't create a second nodemailer
+transport anywhere else.
+
+What was added:
+
+| file | what it is |
+| --- | --- |
+| `src/server/services/email_service.ts` | `EmailService` (sends), `EmailSender` (the interface routes depend on), `getEmailService()` (the one shared instance, built from `.env` on first use). |
+| `src/server/services/email_service.test.ts` | Tests for the settings and for sending. |
+| `src/server/scripts/send-test-email.ts` | `pnpm email:test <address>`: logs in and sends one test email. |
+| `.env.example` | The email settings, under "Email". |
+
+### Setting up your `.env`
+
+Pick one.
+
+**Print emails instead of sending them** (no account needed). Every email shows
+up in the `pnpm dev` console, so you can work on email features without one.
+
+```
+EMAIL_TRANSPORT=log
+```
+
+**Send real email from a Gmail account.** Each developer uses their own Gmail
+and app password. Never share the password or commit it; `.env` is git-ignored.
+
+1. Turn on 2-Step Verification for the Gmail account
+   (myaccount.google.com/signinoptions/two-step-verification). App passwords
+   need it.
+2. Create an app password at **myaccount.google.com/apppasswords** (it is no
+   longer listed in the Security menu, so use the link). Name it anything, e.g.
+   "Stormwater Map", and copy the 16 characters it shows once.
+3. In `.env`:
+
+   ```
+   EMAIL_TRANSPORT=smtp
+   EMAIL_FROM=UMBC Stormwater Map <you@gmail.com>
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=you@gmail.com
+   SMTP_PASS=the16characterapppassword
+   ```
+
+   `EMAIL_FROM` must be the same Gmail address as `SMTP_USER`; Gmail replaces
+   any other address. The name before it is what recipients see.
+4. Check it, sending to an address you can read:
+
+   ```sh
+   pnpm email:test you@umbc.edu
+   ```
+
+   It logs in first, so a wrong password fails before anything is sent. The
+   first email may land in spam. Restart `pnpm dev` after changing `.env`.
+
+All the settings:
+
+| variable | use |
+| --- | --- |
+| `EMAIL_TRANSPORT` | `smtp` to send, or `log` to print each email in the console instead. |
+| `EMAIL_FROM` | The sender, e.g. `UMBC Stormwater Map <you@gmail.com>`. Required for `smtp`. |
+| `SMTP_HOST`, `SMTP_PORT` | The SMTP server. Gmail: `smtp.gmail.com`, `587`. The port defaults to 587 (STARTTLS). |
+| `SMTP_SECURE` | `true` for implicit TLS. Defaults to true only on port 465, so leave it out for Gmail. |
+| `SMTP_USER`, `SMTP_PASS` | The account's login. For Gmail this is the app password, not the account password. |
+
+Missing or wrong settings don't stop the app from starting. The error appears
+when something tries to send, and it names what is missing.
+
+### Sending an email from a route (invitations, alerts)
+
+Take an `EmailSender` as a route dependency, the way routes take Box storage,
+and pass `getEmailService` in `index.ts`. Tests then pass a fake that records
+what would have been sent.
+
+```ts
+// your route file, in src/server/routes/
+import type { EmailSender } from "../services/email_service";
+
+export function createAdminRoutes(deps: {
+  getSql: () => Sql;
+  resolveUser: ResolveUser;
+  getEmail: () => EmailSender;
+}) {
+  // in a handler:
+  await deps.getEmail().send({
+    to: invitee.email,
+    subject: "You're invited to the UMBC Stormwater Map",
+    text: `Hi ${invitee.name},\n\nSign in here: ${link}`, // always give plain text
+    html: "…", // optional; escape anything a user typed
+  });
+}
+```
+
+```ts
+// index.ts
+import { getEmailService } from "./services/email_service";
+
+app.route("/api/admin", createAdminRoutes({ getSql, resolveUser: defaultResolveUser(getSql), getEmail: getEmailService }));
+```
+
+```ts
+// in a test: nothing is sent
+const sent: EmailMessage[] = [];
+const getEmail = () => ({
+  send: async (m: EmailMessage) => { sent.push(m); return { messageId: "test", accepted: [String(m.to)], rejected: [] }; },
+});
+```
+
+`send` resolves with the message id and the accepted and rejected addresses.
+It throws when the email can't be sent (bad login, server unreachable, no
+recipient), and the error never includes the password or the server's reply.
+Each send gives up after 30 seconds. Decide what your route does on failure:
+for example, keep the invitation row and let the admin resend, rather than
+failing the whole request.
+
+## Work Control alerts
+
+When an inspection fails, Work Control gets an email (`alerts/`):
+
+- **What it says:** the BMP's name, MS4 BMP ID, facility type, location (with
+  a map link), outfall and drainage area; the inspection number, category,
+  type and date; the inspector; every failed item with its MDE remedial
+  action; and the inspector's notes. The subject is
+  `Failed BMP inspection: <BMP> (<MS4 id>), <date>`. The failed items come from
+  the same code as the PDF, so the two always agree.
+- **The report:** the PDF is attached. The email also links to
+  `<APP_URL>/api/inspections/:id/pdf`, which needs a signed-in user.
+- **Who gets it:** the `recipient_email` stored on the alert, which is
+  `WORK_CONTROL_EMAIL` when the inspection was saved.
+
+Each alert's row records what happened:
+
+| `status` | meaning |
+| --- | --- |
+| `pending` | Saved, not emailed yet. |
+| `sent` | Emailed; `sent_date` is when. Never sent again. |
+| `failed` | The email could not be sent (server down, wrong login, email not configured). Retried. |
+
+**Retries.** The server retries every `pending` and `failed` alert a minute
+after it starts and then every 10 minutes, oldest first, 25 per run. A retry
+fetches the PDF back from Box; if Box can't return it, the email goes without
+the attachment. Each alert row is locked while it is being sent, so the
+submission and a retry, or two server processes, never email the same alert
+twice. Retries are off, with a warning in the console, when `DATABASE_URL` or
+the email settings are missing.
+
+Settings in `.env`:
+
+| variable | use |
+| --- | --- |
+| `WORK_CONTROL_EMAIL` | Where alerts go. A failed inspection is refused without it. For testing, use your own address. |
+| `APP_URL` | The app's address, e.g. `https://stormwater.umbc.edu`, for the report link. Without it the submission uses the address it was sent to, and a retry leaves the link out (the PDF is still attached). |
+
+Plus the email settings in [Sending email](#sending-email).
 
 ## Inspection report PDF
 

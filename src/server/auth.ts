@@ -6,6 +6,7 @@ export interface AppUser {
   user_id: number;
   name: string;
   email: string;
+  is_invited: boolean;
   role: "inspector" | "admin";
   is_active: boolean;
 }
@@ -21,7 +22,7 @@ export type ResolveUser = (c: Context) => Promise<AppUser | null>;
 
 export async function findUserByEmail(sql: Sql, email: string): Promise<AppUser | null> {
   const [user] = await sql<AppUser[]>`
-    SELECT user_id, name, email, role, is_active
+    SELECT user_id, name, email, is_invited, role, is_active
     FROM app_user
     WHERE email = ${email}
   `;

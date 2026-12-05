@@ -49,9 +49,9 @@ try {
       // Never signs in: the dev bypass looks the user up by email, so it is
       // created as an existing user rather than a pending invitation.
       await tx`
-        INSERT INTO app_user (name, email, is_invited, role)
-        VALUES ('Dev User', ${email}, false, 'inspector')
-        ON CONFLICT (email) DO NOTHING
+        INSERT INTO app_user (name, email, is_invited, role, is_active)
+        VALUES ('Dev User', ${email}, false, 'inspector', true)
+        ON CONFLICT (email) DO UPDATE SET is_active = true
       `;
       console.log(`Dev user: ${email}`);
     }

@@ -14,12 +14,16 @@ import { Hono } from "hono";
 import postgres from "postgres";
 import { createInspectionRoutes } from "./inspections";
 import type { ReportStorage } from "./inspections";
-import { TEMPLATES_BY_TYPE } from "../inspections/shared/templates";
-import type { AppUser } from "./auth";
+import { TEMPLATES_BY_TYPE } from "../../inspections/shared/templates";
+import type { AppUser } from "../auth";
+import type { EmailMessage, EmailSender } from "../services/email_service";
+import { retryAlerts, startAlertRetries } from "../alerts/sendAlert";
+import type { AlertDeps } from "../alerts/sendAlert";
 
 const url = process.env.TEST_DATABASE_URL;
 const schema = `test_inspections_${Date.now()}`;
 const WORK_CONTROL = "workcontrol@example.edu";
+const APP_URL = "https://stormwater.example.edu";
 
 describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not set" }, () => {
   let sql: postgres.Sql;
@@ -44,6 +48,16 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     uploadBuffer: () => Promise.reject(new Error("Box is down")),
     downloadBuffer: () => Promise.reject(new Error("Box is down")),
   });
+  // Every email the app sends, instead of sending it. Tests that break email put it back.
+  const emails: EmailMessage[] = [];
+  let email: () => EmailSender;
+  const workingEmail = (): EmailSender => ({
+    send: async (message) => {
+      emails.push(message);
+      return { messageId: `message-${emails.length}`, accepted: [String(message.to)], rejected: [] };
+    },
+  });
+  const emailDown = (): EmailSender => ({ send: () => Promise.reject(new Error("SMTP server unreachable")) });
 
   before(async () => {
     const admin = postgres(url!, { onnotice: () => {} });
@@ -51,7 +65,7 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     await admin.end();
     sql = postgres(url!, { connection: { search_path: schema }, onnotice: () => {} });
     // schema.sql has its own BEGIN/COMMIT (for psql); postgres.js needs sql.begin instead.
-    const ddl = (await readFile(new URL("../../db/schema.sql", import.meta.url), "utf8"))
+    const ddl = (await readFile(new URL("../../../db/schema.sql", import.meta.url), "utf8"))
       .replace(/^\s*(BEGIN|COMMIT);\s*$/gm, "");
     await sql.begin((tx) => tx.unsafe(ddl));
 
@@ -76,12 +90,15 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     users.ghost = { ...users.active, user_id: 999999 };
 
     storage = workingStorage;
+    email = workingEmail;
     app = new Hono().route("/api/inspections", createInspectionRoutes({
       getSql: () => sql,
       // Tests pick the signed-in user with a header; no header = signed out.
       resolveUser: async (c) => users[c.req.header("x-test-user") ?? ""] ?? null,
       workControlEmail: WORK_CONTROL,
       getStorage: () => storage(),
+      getEmail: () => email(),
+      appUrl: APP_URL,
       uploadTimeoutMs: 50,
     }));
   });
@@ -197,7 +214,7 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     assert.equal(uploads.length, uploaded);
   });
 
-  test("a Fail makes it non-compliant and creates a pending alert, whatever the client claims", async () => {
+  test("a Fail makes it non-compliant and creates an alert, whatever the client claims", async () => {
     const res = await post(body({ answers: { ...allPass, mulch_layer: "fail" }, compliance_status: "compliant" }));
     assert.equal(res.status, 201);
     const json = await res.json();
@@ -207,7 +224,75 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
     const [alert] = await sql`SELECT * FROM alert WHERE alert_id = ${json.alert_id}`;
     assert.equal(alert.inspection_id, json.inspection_id);
     assert.equal(alert.recipient_email, WORK_CONTROL);
-    assert.equal(alert.status, "pending");
+  });
+
+  describe("emailing Work Control (UFW-72, UFW-73)", () => {
+    test("a failed inspection is emailed with the BMP, the failed items, the report link and the PDF", async () => {
+      const before = emails.length;
+      const json = await (await post(failing())).json();
+      assert.equal(emails.length, before + 1);
+      const sent = emails.at(-1)!;
+
+      assert.equal(sent.to, WORK_CONTROL);
+      assert.equal(sent.subject, `Failed BMP inspection: Test MBR (UMBC15BMP0038), ${new Date(`${body().inspection_date}T12:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })}`);
+      assert.match(sent.text, /^1\. Mulch layer: Fail$/m);
+      assert.match(sent.text, /^ {3}Remedial action: \S/m);
+      assert.match(sent.text, /^Inspector: active \(active@umbc\.edu\)$/m);
+      assert.ok(sent.text.includes(`${APP_URL}/api/inspections/${json.inspection_id}/pdf`));
+      assert.ok(sent.html?.includes("Mulch layer: Fail"));
+
+      assert.equal(sent.attachments?.length, 1);
+      const [pdf] = sent.attachments!;
+      assert.equal(pdf.filename, `inspection-${json.inspection_id}-${body().inspection_date}.pdf`);
+      assert.equal(pdf.contentType, "application/pdf");
+      assert.deepEqual(Buffer.from(pdf.content), uploads.at(-1)!.data, "the same PDF that was stored in Box");
+    });
+
+    test("a sent alert is marked sent with its sent_date, and the reply says so", async () => {
+      const startedAt = new Date();
+      const json = await (await post(failing())).json();
+      assert.equal(json.alert_status, "sent");
+      const [alert] = await sql`SELECT status, sent_date FROM alert WHERE alert_id = ${json.alert_id}`;
+      assert.equal(alert.status, "sent");
+      assert.ok(alert.sent_date instanceof Date);
+      assert.ok(alert.sent_date.getTime() >= startedAt.getTime() - 1000);
+    });
+
+    test("a compliant inspection sends nothing", async () => {
+      const before = emails.length;
+      const json = await (await post(body())).json();
+      assert.equal(json.alert_status, null);
+      assert.equal(emails.length, before);
+    });
+
+    for (const [name, broken] of [
+      ["the email cannot be sent", emailDown],
+      ["email is not configured", () => { throw new Error("Email is not configured: set EMAIL_TRANSPORT (smtp or log) and EMAIL_FROM"); }],
+    ] as [string, () => EmailSender][]) {
+      test(`when ${name}, the inspection is still saved and the alert is marked failed`, async () => {
+        email = broken;
+        const res = await post(failing());
+        email = workingEmail;
+        assert.equal(res.status, 201);
+        const json = await res.json();
+        assert.equal(json.alert_status, "failed");
+        const [alert] = await sql`SELECT status, sent_date FROM alert WHERE alert_id = ${json.alert_id}`;
+        assert.equal(alert.status, "failed");
+        assert.equal(alert.sent_date, null);
+        const [row] = await sql`SELECT count(*)::int AS n FROM inspection WHERE inspection_id = ${json.inspection_id}`;
+        assert.equal(row.n, 1);
+      });
+    }
+
+    test("a resent submission sends no second email", async () => {
+      const submission_id = randomUUID();
+      const before = emails.length;
+      const first = await (await post(failing({ submission_id }))).json();
+      const again = await (await post(failing({ submission_id }))).json();
+      assert.equal(emails.length, before + 1);
+      assert.equal(again.alert_status, "sent");
+      assert.deepEqual(again, first);
+    });
   });
 
   test("a failOn answer (needs maintenance) is non-compliant too", async () => {
@@ -358,6 +443,114 @@ describe("POST /api/inspections", { skip: url ? false : "TEST_DATABASE_URL not s
       const saved = await (await post(body())).json();
       assert.equal((await pdf(saved.inspection_id, null)).status, 401);
       assert.equal((await pdf(saved.inspection_id, "inactive")).status, 403);
+    });
+  });
+
+  describe("retrying alerts (UFW-74)", () => {
+    const deps = (): AlertDeps => ({
+      getSql: () => sql,
+      getEmail: () => email(),
+      getStorage: () => storage(),
+      appUrl: APP_URL,
+      downloadTimeoutMs: 50,
+    });
+    // Leave only the alerts a test makes itself due for a retry.
+    const settleOthers = () => sql`UPDATE alert SET status = 'sent', sent_date = now() WHERE status <> 'sent'`;
+    /** A failed inspection whose email did not go out. */
+    const unsent = async () => {
+      email = emailDown;
+      const json = await (await post(failing())).json();
+      email = workingEmail;
+      return json as { inspection_id: number; alert_id: number };
+    };
+    const statusOf = async (alertId: number) =>
+      (await sql`SELECT status, sent_date FROM alert WHERE alert_id = ${alertId}`)[0];
+
+    test("sends failed and pending alerts with the PDF from Box, then marks them sent", async () => {
+      await settleOthers();
+      const failed = await unsent();
+      const pending = await unsent();
+      await sql`UPDATE alert SET status = 'pending' WHERE alert_id = ${pending.alert_id}`;
+      const before = emails.length;
+
+      assert.deepEqual(await retryAlerts(deps()), { sent: 2, failed: 0, skipped: 0 });
+      const sent = emails.slice(before);
+      assert.equal(sent.length, 2);
+      assert.ok(sent.every((m) => m.to === WORK_CONTROL && m.attachments?.length === 1));
+      assert.ok(sent[0].text.includes(`/api/inspections/${failed.inspection_id}/pdf`), "oldest first");
+      const [boxFile] = await sql`SELECT box_file_id FROM inspection WHERE inspection_id = ${failed.inspection_id}`;
+      assert.deepEqual(Buffer.from(sent[0].attachments![0].content), uploads[Number(boxFile.box_file_id.replace("box-", "")) - 1].data);
+      for (const { alert_id } of [failed, pending]) {
+        const alert = await statusOf(alert_id);
+        assert.equal(alert.status, "sent");
+        assert.ok(alert.sent_date instanceof Date);
+      }
+    });
+
+    test("never sends an alert twice", async () => {
+      await settleOthers();
+      await unsent();
+      const before = emails.length;
+      await retryAlerts(deps());
+      assert.deepEqual(await retryAlerts(deps()), { sent: 0, failed: 0, skipped: 0 });
+      assert.equal(emails.length, before + 1);
+    });
+
+    test("an alert that still cannot be sent stays failed for the next retry", async () => {
+      await settleOthers();
+      const { alert_id } = await unsent();
+      email = emailDown;
+      assert.deepEqual(await retryAlerts(deps()), { sent: 0, failed: 1, skipped: 0 });
+      email = workingEmail;
+      assert.equal((await statusOf(alert_id)).status, "failed");
+      assert.deepEqual(await retryAlerts(deps()), { sent: 1, failed: 0, skipped: 0 });
+      assert.equal((await statusOf(alert_id)).status, "sent");
+    });
+
+    test("when Box cannot return the PDF, the alert goes without it", async () => {
+      await settleOthers();
+      const { alert_id } = await unsent();
+      storage = boxDown;
+      const result = await retryAlerts(deps());
+      storage = workingStorage;
+      assert.deepEqual(result, { sent: 1, failed: 0, skipped: 0 });
+      assert.equal(emails.at(-1)!.attachments, undefined);
+      assert.match(emails.at(-1)!.text, /Failed items:/);
+      assert.equal((await statusOf(alert_id)).status, "sent");
+    });
+
+    test("two retries at once send each alert once", async () => {
+      await settleOthers();
+      const made = [await unsent(), await unsent(), await unsent()];
+      const before = emails.length;
+      // A slow server, so both retries are working at the same time.
+      email = () => ({
+        send: async (message) => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return workingEmail().send(message);
+        },
+      });
+      const results = await Promise.all([retryAlerts(deps()), retryAlerts(deps())]);
+      email = workingEmail;
+      assert.equal(results[0].sent + results[1].sent, 3);
+      assert.equal(emails.length, before + 3);
+      const inspections = emails.slice(before).map((m) => m.attachments![0].filename).sort();
+      assert.deepEqual(inspections, made.map((m) => `inspection-${m.inspection_id}-${body().inspection_date}.pdf`).sort());
+    });
+
+    test("the background retry sends unsent alerts by itself", async () => {
+      await settleOthers();
+      const { alert_id } = await unsent();
+      const stop = startAlertRetries(deps(), 60_000, 0);
+      try {
+        const deadline = Date.now() + 5000;
+        while ((await statusOf(alert_id)).status !== "sent" && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      } finally {
+        stop();
+      }
+      assert.equal((await statusOf(alert_id)).status, "sent");
     });
   });
 });
