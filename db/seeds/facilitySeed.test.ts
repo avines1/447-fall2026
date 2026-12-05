@@ -16,6 +16,7 @@ const bmp = (overrides: Partial<BMP>): BMP => ({
   facilityType: "Wet Pond",
   ms4BMPId: "",
   swmTrackingNumber: "",
+  mdeSFNumber: "",
   outfallPoint: "A",
   drainageArea: "A1",
   latitude: 39.25597,

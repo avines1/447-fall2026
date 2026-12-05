@@ -36,6 +36,8 @@ export interface SavedInspection {
   compliance_status: 'compliant' | 'non-compliant'
   failed_items: { id: string; label: string }[]
   alert_id: number | null
+  /** The Work Control email for a failed inspection: sent, or still to go (the server keeps retrying). */
+  alert_status: 'pending' | 'sent' | 'failed' | null
   box_file_id: string
 }
 
@@ -51,14 +53,20 @@ export class ApiError extends Error {
   }
 }
 
-/** Send a request and return the response, or throw an ApiError if it failed. */
+/** Send a request and return the response, or throw an ApiError if it failed.
+ * A deadline (AbortController) means a stalled upload or a captive portal never
+ * hangs the UI. Callers pass a timeout: reads 6s, a workbook upload 20s. */
 // TODO(auth): send the Auth0 access token once the server checks it (UFW-30).
-async function send(path: string, init?: RequestInit): Promise<Response> {
+async function send(path: string, init?: RequestInit, timeoutMs = 0): Promise<Response> {
   let res: Response
+  const controller = timeoutMs > 0 ? new AbortController() : null
+  const timer = timeoutMs > 0 ? setTimeout(() => controller?.abort(), timeoutMs) : null
   try {
-    res = await fetch(path, init)
+    res = await fetch(path, controller ? { ...(init ?? {}), signal: controller.signal } : init)
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  } finally {
+    if (timer) clearTimeout(timer)
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null)
@@ -67,8 +75,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   return res
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await send(path, init)).json() as Promise<T>
+async function request<T>(path: string, init?: RequestInit, timeoutMs = 0): Promise<T> {
+  return (await send(path, init, timeoutMs)).json() as Promise<T>
 }
 
 export async function fetchFacilities(): Promise<FacilitySummary[]> {
@@ -86,6 +94,41 @@ export async function fetchInspectionReport(inspectionId: number): Promise<Blob>
 
 export async function fetchTemplates(facilityId: number): Promise<ApiTemplate[]> {
   return (await request<{ templates: ApiTemplate[] }>(`/api/facilities/${facilityId}/template`)).templates
+}
+
+/** The body of POST /api/mapping/bmps: what the new active version holds. */
+export interface UploadResult {
+  version: string
+  recordCount: number
+  /** Rows the workbook had no coordinates for, or no name/type (kept count). */
+  skipped: number
+  /** True when the uploaded list is already the active version (nothing changed). */
+  unchanged?: boolean
+  /** True when the active list was replaced by this upload. */
+  replaced?: boolean
+  /** The raw file's id in Box, kept as history. */
+  boxFileId?: string | null
+}
+
+/** Replace the BMP master list with an uploaded workbook (admin only). */
+export function uploadMasterList(file: File): Promise<UploadResult> {
+  return request<UploadResult>('/api/mapping/bmps', { method: 'POST', body: file }, 20_000)
+}
+
+/** The body of POST /api/geo/upload: what the new active document holds. */
+export interface GeoUploadResult {
+  kind: 'landcover' | 'overlay'
+  hash: string
+  featureCount: number
+  unchanged?: boolean
+  replaced?: boolean
+  boxFileId?: string | null
+}
+
+/** Replace a map document (landcover or overlay) with an uploaded GeoJSON file. */
+export async function uploadGeoDocument(file: File, kind: 'landcover' | 'overlay'): Promise<GeoUploadResult> {
+  const geojson = await file.text()
+  return request<GeoUploadResult>('/api/geo/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, geojson }) }, 15_000)
 }
 
 export function submitInspection(submission: InspectionSubmission): Promise<SavedInspection> {

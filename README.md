@@ -80,7 +80,7 @@ sequenceDiagram
     participant Storage as Box
 
     User->>UI: Open the app and sign in
-    UI->>API: GET /api/facilities
+    UI->>API: GET /api/mapping/bmps
     API->>DB: Select facilities that have coordinates
     DB-->>API: Facility rows
     API-->>UI: JSON list for the pins
@@ -147,6 +147,8 @@ Why it is ordered this way:
 ### 3. Administrator actions
 
 - **Edit a BMP.** The admin taps a pin, presses Edit asset, and the UI calls `PATCH /api/facilities/:id`. The API checks the admin role, updates `facility`, and every other user sees the change the next time they load that facility.
+- **Upload the BMP master list.** The admin presses Upload BMP master list, picks an `.xlsx`, and the UI calls `POST /api/mapping/bmps`. The API checks the admin role, parses the workbook, keeps the raw file in Box as a version's history, and swaps the active facility set. A re-upload of the same content is a no-op; a list that already has inspections is refused (409).
+- **Upload a map document.** The admin opens the upload menu (a hamburger, top-right) and picks the **landcover** or **overlay** zone, supplies a `.geojson`, and the UI calls `POST /api/geo/upload` with that `kind`. The API archives it in Box and makes it the active document for that kind. The map reads both from `GET /api/geo/landcover` and `GET /api/geo/overlay` (ETag / `304`), so a new export draws on the next load.
 - **Manage inspectors.** Adding an inspector inserts an `app_user` row. Removing one sets `is_active = false` instead of deleting the row, which revokes access immediately while preserving the inspections they submitted.
 - **Annual report.** A query over `inspection` grouped by facility and year. There is no separate reports table.
 
@@ -169,7 +171,7 @@ UMBC's original spreadsheet has the real MS4 BMP IDs, but it is not in this repo
 
 | Data | Stored in | Notes |
 | --- | --- | --- |
-| BMP details (name, type, outfall, drainage area, location) | PostgreSQL `facility`, `facility_type` | Seeded from `bmp_data.json`, edited by admins through the API |
+| BMP details (name, type, outfall, drainage area, location) | PostgreSQL `facility`, `facility_type` | Seeded from `bmp_data.json`, edited by admins through the API; served to the map via `GET /api/mapping/bmps` (active version) |
 | Inspection record (who, when, status, notes, checklist answers) | PostgreSQL `inspection` | Answers are in `responses` (JSONB, keyed by form field id). Never edited or deleted after submission |
 | Completed inspection form | Box (PDF) | Referenced by `inspection.box_file_id` |
 | Photos | Box | Referenced by `attachment.box_file_id` |

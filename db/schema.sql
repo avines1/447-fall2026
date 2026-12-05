@@ -20,10 +20,46 @@ CREATE TABLE facility (
     description         TEXT,                   -- location details, notable features
     outfall_point       TEXT,                   -- e.g. A
     drainage_area_code  TEXT,                   -- e.g. A1
+    swm_tracking_number TEXT,                   -- SWM tracking number; joins the map to the footprint overlay
+    mde_sf_number       TEXT,                   -- MDE site number, searchable
     latitude            NUMERIC(9,6) CHECK (latitude  BETWEEN -90  AND 90),
     longitude           NUMERIC(9,6) CHECK (longitude BETWEEN -180 AND 180)
 );
 CREATE INDEX idx_facility_type ON facility (type_id);
+
+-- ---------------------------------------------------------------
+-- Mapping version: which master list is currently loaded, and its history.
+-- Exactly one is active; the facility rows above are that active version's
+-- records. A historical version keeps its raw uploaded file in Box (source_box_file_id)
+-- so an admin can roll back or re-apply it. Identity is the content hash, never a name.
+-- ---------------------------------------------------------------
+CREATE TABLE mapping_version (
+    version_id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    hash                TEXT NOT NULL UNIQUE,   -- content digest of the facility set
+    record_count        INTEGER NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    source_box_file_id  TEXT,                   -- the uploaded master file in Box (history); NULL for a seeded version
+    active              BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+-- ---------------------------------------------------------------
+-- GeoJSON documents the map draws: the campus landcover (the base) and the
+-- BMP-footprint overlay. One active document per kind; identity is the CONTENT
+-- hash of the parsed document (never the filename), so a re-upload is a no-op.
+-- The raw GeoJSON text is kept here so serving is cheap and works offline even
+-- when Box is down; the uploaded file is also archived in Box as history.
+-- ---------------------------------------------------------------
+CREATE TABLE geo_document (
+    document_id           INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind                  TEXT NOT NULL CHECK (kind = 'landcover' OR kind = 'overlay'),
+    hash                  TEXT NOT NULL,            -- content digest of the parsed document
+    feature_count         INTEGER NOT NULL,
+    bytes                 INTEGER NOT NULL,
+    document              TEXT NOT NULL,            -- the raw GeoJSON, so GET can serve it without Box
+    source_box_file_id    TEXT,                     -- the uploaded file in Box (history); NULL for a seeded document
+    active                BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE UNIQUE INDEX idx_geo_kind_hash ON geo_document (kind, hash);
 
 -- ---------------------------------------------------------------
 -- Inspection template: defines the dynamic form per facility type
@@ -46,7 +82,7 @@ CREATE TABLE app_user (
     is_invited     BOOLEAN NOT NULL DEFAULT TRUE, -- if the user is invited, they are initialized in the table when they are invited
     role           TEXT NOT NULL DEFAULT 'inspector'
                    CHECK (role IN ('inspector', 'admin')),
-    is_active      BOOLEAN NOT NULL DEFAULT TRUE,  -- deactivate, don't delete
+    is_active      BOOLEAN NOT NULL DEFAULT FALSE,  -- deactivate, don't delete
     last_login_at  TIMESTAMPTZ
 );
 

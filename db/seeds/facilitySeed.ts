@@ -8,6 +8,8 @@ export interface FacilitySeedRow {
   bmp_name: string;
   outfall_point: string | null;
   drainage_area_code: string | null;
+  swm_tracking_number: string | null;
+  mde_sf_number: string | null;
   latitude: number | null;
   longitude: number | null;
 }
@@ -49,6 +51,8 @@ export function facilitySeedRows(records: BMP[]): { rows: FacilitySeedRow[]; ski
       bmp_name: name,
       outfall_point: text(bmp.outfallPoint),
       drainage_area_code: text(bmp.drainageArea),
+      swm_tracking_number: text(bmp.swmTrackingNumber),
+      mde_sf_number: text(bmp.mdeSFNumber),
       latitude: coordinate(bmp.latitude, 90),
       longitude: coordinate(bmp.longitude, 180),
     });

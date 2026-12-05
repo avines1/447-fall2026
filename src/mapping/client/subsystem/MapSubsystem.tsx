@@ -6,7 +6,7 @@ import { BASEMAPS, DEFAULT_BASEMAP_ID, siteOption, SITE_BASEMAP_ID } from '../ma
 import { getDoc, openCache, putDoc } from '../store/offlineCache'
 import type { CacheHandle } from '../store/offlineCache'
 import { parseGeoDocument, layersOf, layerKeyOf, hashGeoDocument } from '../../shared/basemap'
-import { uniqueBmpIds } from '../../shared/dataset'
+import { uniqueBmpIds, bmpIdForBmpNumber, isUnassignedBmpNumber } from '../../shared/dataset'
 import { filterBmps } from '../../shared/search'
 import { detectOverlayMapping, detectJoinField, applyOverlayToBmps, overlayPropertyNames, propertyValue } from '../../shared/overlaySource'
 import type { BMP } from '../../shared/types'
@@ -21,6 +21,60 @@ const OVERLAY_JOIN_KEY = 'umbc-bmp-overlay-join-v1'
 const STYLE_KEY = 'umbc-bmp-geo-style-v1'
 const LAYERS_KEY = 'umbc-bmp-layer-choices-v1'
 
+/** One facility row of GET /api/mapping/bmps (the DB's own field names). */
+interface FacilityRow {
+  bmp_number: string
+  bmp_name: string
+  type_name: string
+  swm_tracking_number: string | null
+  outfall_point: string | null
+  drainage_area_code: string | null
+  mde_sf_number: string | null
+  latitude: number | null
+  longitude: number | null
+}
+
+/**
+ * Fold the database's facility rows into the map's BMP records. The names differ
+ * (the DB spells them bmp_name / type_name / drainage_area_code), and a facility
+ * carries only the fields we store — the rest of the BMP shape stays empty so one
+ * shape travels wherever a record is passed around. The marker id is chosen so
+ * facilityKey of the record returns the stored bmp_number again, which keeps the
+ * map's pin joined to the inspection side's facility_id.
+ */
+function toBmpRecords(payload: unknown): BMP[] {
+  const facilities = (payload as { facilities?: FacilityRow[] }).facilities ?? []
+  return facilities.map((row): BMP => {
+    const bmpNumber = String(row.bmp_number ?? '')
+    const unassigned = isUnassignedBmpNumber(bmpNumber)
+    return {
+      id: bmpIdForBmpNumber(bmpNumber),
+      bmpName: String(row.bmp_name ?? ''),
+      facilityType: String(row.type_name ?? ''),
+      ms4ClassType: '',
+      swmTrackingNumber: String(row.swm_tracking_number ?? ''),
+      mdeSFNumber: String(row.mde_sf_number ?? ''),
+      ms4BMPId: unassigned ? '' : bmpNumber,
+      facilityNumber: '',
+      umbcPRFNumber: '',
+      projectName: '',
+      outfallPoint: String(row.outfall_point ?? ''),
+      drainageArea: String(row.drainage_area_code ?? ''),
+      drainageAreaSF: null,
+      wqvOrEsdv: '',
+      iPercent: null,
+      rv: null,
+      achievedPe: null,
+      iatSF: null,
+      modelType: '',
+      newOrRedevelopment: '',
+      esdDesignation: '',
+      latitude: Number(row.latitude ?? 0),
+      longitude: Number(row.longitude ?? 0),
+    }
+  })
+}
+
 /**
  * I am the mount point of the mapping subsystem. I load the BMP master list, the
  * campus landcover document and the BMP-footprint overlay, keep what the reader
@@ -29,15 +83,17 @@ const LAYERS_KEY = 'umbc-bmp-layer-choices-v1'
  *
  * I fire onSelect when a pin is clicked and hand it that BMP record. A footprint
  * click reaches the same seam when I read the overlay as a source of BMP truth
- * and the footprint matches a record. I also call onStatus(online) once after
- * each load, so the page that mounts me can show a live/offline pill.
+ * and the footprint matches a record. The app hands me `online` — its own live
+ * connectivity reading — so I can drop to a no-tile basemap the moment signal
+ * fails, rather than only at first load.
  */
 export default function MapSubsystem({
   onSelect,
-  onStatus,
+  online,
 }: {
   onSelect?: (bmp: BMP) => void
-  onStatus?: (online: boolean) => void
+  /** The app's live connection reading; undefined = not yet known. */
+  online?: boolean
 } = {}) {
   const [bmps, setBmps] = useState<BMP[]>([])
   const [siteDoc, setSiteDoc] = useState<GeoDocument | null>(null)
@@ -50,8 +106,9 @@ export default function MapSubsystem({
 
   // I remember whether the last load reached the wire. When it did not, I draw
   // from the copy cached on the device and fall back to a basemap that needs no
-  // tiles — that is offline mode.
-  const [offline, setOffline] = useState(false)
+  // tiles — that is offline mode. The live `online` prop (below) also drops me to
+  // a no-tile basemap once the heartbeat reports the signal has failed.
+  const [loadReachedWire, setLoadReachedWire] = useState(false)
 
   // I hold the search box's query here (not in the sidebar) so the map's pins and
   // the sidebar's list filter from one value and can never disagree.
@@ -166,46 +223,86 @@ export default function MapSubsystem({
     const load = async () => {
       const handle: CacheHandle = await openCache()
 
-      const fetchWithDeadline = async (url: string): Promise<string | null> => {
+      // The BMP master list from the API, with a conditional GET (If-None-Match on
+      // the cached version hash → 304, 0 bytes when unchanged) and a device-cache
+      // fallback when the wire is dead.
+      const loadBmps = async (): Promise<string | null> => {
+        const cached = await getDoc(handle, 'bmps')
+        let version: string | null = null
+        if (cached !== null) {
+          try {
+            version = (JSON.parse(cached) as { version?: string }).version ?? null
+          } catch {
+            /* a cached payload we cannot read: fetch without a condition */
+          }
+        }
         const ctrl = new AbortController()
         const timer = setTimeout(() => ctrl.abort(), 6000)
         try {
-          const res = await fetch(url, { signal: ctrl.signal })
-          return await res.text()
+          const res = await fetch('/api/mapping/bmps', {
+            signal: ctrl.signal,
+            headers: version !== null ? { 'if-none-match': `"${version}"` } : {},
+          })
+          if (res.status === 304) return cached
+          const text = await res.text()
+          await putDoc(handle, 'bmps', text)
+          return text
         } catch {
-          return null
+          return cached
         } finally {
           clearTimeout(timer)
         }
       }
 
-      const loadDoc = async (role: string, url: string): Promise<string | null> => {
-        const text = await fetchWithDeadline(url)
-        if (text !== null) {
-          await putDoc(handle, role, text)
-          return text
+      // The campus landcover and the BMP-footprint overlay now come from the API too,
+      // not a bundled file. Same conditional-GET as the master list: a device that
+      // holds a document sends If-None-Match with its content hash and gets a 304
+      // (0 bytes) when unchanged; when the wire is dead the copy already cached on
+      // the device is read back. The payload is { hash, doc }; the doc is stored so
+      // a dead-zone reload still draws. The deadline is long — landcover is ~13 MB.
+      const loadGeo = async (kind: string): Promise<string | null> => {
+        const cached = await getDoc(handle, kind)
+        let hash: string | null = null
+        if (cached !== null) {
+          try {
+            hash = (JSON.parse(cached) as { hash?: string }).hash ?? null
+          } catch {
+            /* a cached payload we cannot read: fetch without a condition */
+          }
         }
-        return await getDoc(handle, role)
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), 15000)
+        try {
+          const res = await fetch(`/api/geo/${kind}`, {
+            signal: ctrl.signal,
+            headers: hash !== null ? { 'if-none-match': `"${hash}"` } : {},
+          })
+          if (res.status === 304) return cached
+          const text = await res.text()
+          await putDoc(handle, kind, text)
+          return text
+        } catch {
+          return cached
+        } finally {
+          clearTimeout(timer)
+        }
       }
 
-      const [bmpText, landText, ovText] = await Promise.all([
-        loadDoc('bmps', '/mapping/bmp_data.json'),
-        loadDoc('landcover', '/mapping/campus-landcover.geojson'),
-        loadDoc('overlay', '/mapping/bmp-overlay.geojson'),
+      const [bmpText, landPayload, ovPayload] = await Promise.all([
+        loadBmps(),
+        loadGeo('landcover'),
+        loadGeo('overlay'),
       ])
 
-      setOffline(bmpText === null)
-      // I report the outcome to whoever mounted me so the page header can show a
-      // live/offline pill. The master list is my signal.
-      onStatus?.(bmpText !== null)
+      setLoadReachedWire(bmpText !== null)
 
-      if (bmpText !== null) setBmps(uniqueBmpIds(JSON.parse(bmpText) as BMP[]))
-      if (landText !== null) {
-        const parsed = parseGeoDocument(JSON.parse(landText))
+      if (bmpText !== null) setBmps(uniqueBmpIds(toBmpRecords(JSON.parse(bmpText))))
+      if (landPayload !== null) {
+        const parsed = parseGeoDocument((JSON.parse(landPayload) as { doc: unknown }).doc)
         if (parsed.error === null) setSiteDoc(parsed.doc)
       }
-      if (ovText !== null) {
-        const parsed = parseGeoDocument(JSON.parse(ovText))
+      if (ovPayload !== null) {
+        const parsed = parseGeoDocument((JSON.parse(ovPayload) as { doc: unknown }).doc)
         if (parsed.error === null) setOverlayDoc(parsed.doc)
       }
     }
@@ -242,14 +339,14 @@ export default function MapSubsystem({
 
   const options: Basemap[] = siteDoc === null ? BASEMAPS : [...BASEMAPS, siteOption(siteDoc.features.length)]
 
-  // No signal means no tiles. When the last load reached no wire, I draw the
-  // cached landcover if it is on the device, else the vector basemap I build from
-  // the BMP records — neither asks the network. Otherwise I keep the reader's
-  // choice.
+  // No signal means no tiles. I fall back to the cached landcover when I have it,
+  // else the vector basemap I build from the BMP records — neither asks the
+  // network. I react to the app's live `online` reading (or to my own load having
+  // reached no wire) so tiles are never attempted on a dead connection.
   const drawnBasemapId = useMemo(() => {
-    if (offline) return siteDoc !== null ? SITE_BASEMAP_ID : 'offline'
+    if (online === false || !loadReachedWire) return siteDoc !== null ? SITE_BASEMAP_ID : 'offline'
     return basemapId
-  }, [offline, basemapId, siteDoc])
+  }, [online, loadReachedWire, basemapId, siteDoc])
 
   // I work out which feature column joins to which BMP field, and which columns
   // fill which fields — scored from the file rather than assumed from a column

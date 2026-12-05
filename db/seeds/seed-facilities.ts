@@ -10,6 +10,7 @@
 import { readFile } from "node:fs/promises";
 import { getSql } from "../../src/server/db";
 import { facilitySeedRows } from "./facilitySeed";
+import { mappingHash } from "../../src/server/mappingDigest";
 import type { BMP } from "../../src/mapping/shared/types";
 
 const records = JSON.parse(
@@ -49,6 +50,19 @@ try {
       if (added) counts.added++;
       else counts.kept++;
     }
+
+    // Stamp the version this file describes as the active one. The digest is the
+    // content identity, so a re-run against the same list reuses the version row
+    // rather than piling up duplicates; the raw file that produced a version is
+    // what a later upload will keep in Box as history (source_box_file_id).
+    const versionHash = mappingHash(rows);
+    await tx`
+      INSERT INTO mapping_version (hash, record_count, source_box_file_id, active)
+      VALUES (${versionHash}, ${rows.length}, NULL, true)
+      ON CONFLICT (hash) DO NOTHING
+    `;
+    await tx`UPDATE mapping_version SET active = false WHERE hash <> ${versionHash}`;
+    await tx`UPDATE mapping_version SET active = true WHERE hash = ${versionHash}`;
   });
   console.log(`Facility types added: ${counts.types}. Facilities added: ${counts.added}, already present: ${counts.kept}.`);
   if (skipped.length > 0) console.log(`Skipped, no name or facility type: ${skipped.join(", ")}`);

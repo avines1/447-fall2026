@@ -1,10 +1,12 @@
 import "./App.css"
 import { useEffect, useState } from 'react'
 import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
+import UploadMenu from './mapping/client/components/UploadMenu'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
 import DraftSync from './inspections/client/components/DraftSync'
 import type { FacilityLookup } from './inspections/client/components/InspectionPanel'
 import { cacheAllTemplates, loadFacilities } from './inspections/client/offline'
+import { watchConnection } from './inspections/client/connectivity'
 import type { ApiError } from './inspections/client/api'
 import { facilityKey } from './mapping/shared/dataset'
 import type { BMP } from './mapping/shared/types'
@@ -42,6 +44,13 @@ const SKIP_AUTH = import.meta.env.DEV && import.meta.env.VITE_SKIP_AUTH === 'tru
 
 // This is just an example integration for the map. We can change however we want.
 function App() {
+  // With the dev bypass on, the Auth0 provider is not mounted (see main.tsx), so
+  // useAuth0() must not be called — it needs that provider as an ancestor. Answer
+  // straight from the page instead.
+  if (SKIP_AUTH) {
+    return <InspectionPage inspectorName="Dev user (login bypassed)" />
+  }
+
   const {
     isLoading,
     isAuthenticated,
@@ -85,9 +94,16 @@ function App() {
 // The header is mine (the app's), not the subsystem's; the subsystem only
 // reports its status through onStatus, which I use to set the pill.
 function InspectionPage({ inspectorName }: { inspectorName?: string }) {
-  // I stay null until the first map load resolves; then true = the wire was
-  // reached, false = offline. The pill reads from this.
+  // I stay null until the first connectivity probe answers; then true = the wire
+  // was reached, false = offline. The pill reads from this, and the watcher keeps
+  // it current for the whole visit (a signal that drops or returns flips it).
   const [online, setOnline] = useState<boolean | null>(null)
+
+  // The heartbeat: probe /api/health on a backoff schedule and keep `online` told.
+  useEffect(() => {
+    const watch = watchConnection((isOnline) => setOnline(isOnline))
+    return () => watch.stop()
+  }, [])
   // I remember the BMP the reader has in hand — a pin or a sidebar row sets it,
   // the panel's onClose clears it.
   const [selected, setSelected] = useState<BMP | null>(null)
@@ -130,9 +146,10 @@ function InspectionPage({ inspectorName }: { inspectorName?: string }) {
         >
           {online === null ? 'Checking…' : online ? 'Live' : 'Offline'}
         </span>
+        <UploadMenu />
         <DraftSync />
       </header>
-      <MapSubsystem onSelect={setSelected} onStatus={setOnline} />
+      <MapSubsystem onSelect={setSelected} online={online ?? undefined} />
       {selected && (
         <InspectionPanel
           key={selected.id}

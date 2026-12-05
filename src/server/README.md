@@ -214,3 +214,19 @@ TEST_DATABASE_URL=postgres://postgres:dev@127.0.0.1:5433/postgres pnpm test:serv
 The endpoint tests build the schema in a throwaway Postgres schema and drop it
 afterwards; without `TEST_DATABASE_URL` they are skipped. The PDF tests need
 no database and always run.
+
+## Mapping and GeoJSON documents
+
+The map reads its BMP master list and its two GeoJSON documents (landcover +
+overlay) from the API rather than from bundled files, so an admin can change
+them without rebuilding the client. Each is served with an ETag (its content
+digest) and a conditional GET answers 304 when nothing changed; an admin upload
+replaces the active version and keeps the raw file in Box as history.
+
+| route | returns |
+| --- | --- |
+| `GET /api/mapping/bmps` | the active BMP master list (content digest, count, facilities) |
+| `POST /api/mapping/bmps` | admin: upload a new `.xlsx` master list |
+| `GET /api/geo/landcover` · `GET /api/geo/overlay` | the active GeoJSON document |
+| `POST /api/geo/upload` | admin: upload a new landcover or overlay GeoJSON |
+| `GET /api/health` | `{ ok: true }` — a connectivity probe that reads no DB or Box |

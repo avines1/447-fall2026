@@ -71,6 +71,7 @@
    mark, title and pill stay legible. Drop the JPG at public/header-flag.jpg, served
    at /header-flag.jpg. I keep the bar dark in BOTH themes, so it never reads dark-on-dark. */
 .app-header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -99,6 +100,7 @@
 /* I push the live/offline pill to the right end of the bar. */
 .app-status {
   margin-left: auto;
+  margin-right: 16px;
   font-size: 13px;
   font-weight: 600;
   padding: 3px 10px;
@@ -118,4 +120,88 @@
 .app-status[data-online="wait"] {
   background: #4a4a4a;
   color: #fff;
+}
+
+/* ---- Administrator upload menu (hamburger, right end of the header) ---- */
+/* The button is a normal flex item, so the header's align-items:center keeps it
+   vertically centred on the bar; the status pill (margin-left:auto) sits just to
+   its left. Opening the panel is absolutely positioned below the button, so it
+   overlays the map instead of pushing it down. Colours match the header. */
+.upload-menu {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.hamburger-button {
+  background-color: #FDB515;
+  color: #1a1a1a;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.hamburger-button:hover {
+  background-color: #ffc13b;
+}
+.hamburger-button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+
+.upload-panel {
+  position: absolute;
+  top: 42px;
+  right: 0;
+  width: min(440px, 92vw);
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #141414;
+  color: #fff;
+  border: 1px solid #2a2a2a;
+  border-radius: 10px;
+  z-index: 1000;
+}
+
+.upload-note {
+  font-size: 13px;
+  color: #e8e8e8;
+}
+
+.upload-zone {
+  width: 240px;
+  min-height: 60px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #4a4a4a;
+  border-radius: 10px;
+  background: #1b1b1b;
+  color: #cfcfcf;
+  font-size: 13px;
+}
+.upload-drop {
+  pointer-events: none;
+  font-size: 13px;
+}
+
+.upload-status {
+  font-size: 13px;
+  color: #e8e8e8;
+}
+.upload-status--busy {
+  color: #e8b53c;
+}
+.upload-status--done {
+  color: #2f9d4a;
+}
+.upload-status--error {
+  color: #d99a1c;
 }

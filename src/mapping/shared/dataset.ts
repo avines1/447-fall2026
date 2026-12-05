@@ -35,3 +35,18 @@ export function facilityKey(b: BMP): string {
 export function isUnassignedBmpNumber(bmpNumber: string): boolean {
   return bmpNumber.startsWith(UNASSIGNED_BMP_PREFIX)
 }
+
+/**
+ * The marker id for a facility read back from the database, chosen so that
+ * `facilityKey` of the record equals the stored `bmp_number` again.
+ *
+ * The map used to derive ids from the file with `UNASSIGNED-` added on; reading
+ * back from the database the number is already there, so the marker id drops the
+ * prefix and `facilityKey` puts it back — the map's key and the database's agree.
+ * A real MS4 BMP id is kept whole as both the id and the MS4 field.
+ */
+export function bmpIdForBmpNumber(bmpNumber: string): string {
+  return bmpNumber.startsWith(UNASSIGNED_BMP_PREFIX)
+    ? bmpNumber.slice(UNASSIGNED_BMP_PREFIX.length)
+    : bmpNumber
+}

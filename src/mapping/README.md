@@ -89,13 +89,27 @@ is what the map pins — the records read from the file are never rewritten.
 
 ## Data it reads
 
-| file | what it is |
+| file / endpoint | what it is |
 | --- | --- |
-| `public/mapping/bmp_data.json` | the BMP master list — 135 records, 18 of them without coordinates |
-| `public/mapping/campus-landcover.geojson` | the campus landcover export — 7,806 features, 20 layers keyed by `Type_` |
-| `public/mapping/bmp-overlay.geojson` | the BMP-database footprints — 121 features, join column `SWM_Tracking_Number` |
+| `GET /api/mapping/bmps` | the BMP master list — the active version's facilities, read from the database so an admin can change them without rebuilding the client |
+| `GET /api/geo/landcover` | the campus landcover export — the active version's GeoJSON (seeded from `public/mapping/campus-landcover.geojson`; 7,806 features, 20 layers keyed by `Type_`) |
+| `GET /api/geo/overlay` | the BMP-database footprints — the active version's GeoJSON (seeded from `public/mapping/bmp-overlay.geojson`; 121 features, join column `SWM_Tracking_Number`) |
 
-All three are fetched at load; the map draws as soon as they arrive.
+All three — the BMP list and the two GeoJSON documents — come from the API, not a
+bundled file. Each endpoint is stamped with a content digest (its version) and served
+with an ETag, so a device that already holds a version sends `If-None-Match` and takes
+a 304 for 0 bytes when nothing changed. Historical versions live in Box and never reach
+the client — only the active version is drawn. An admin uploads a new one through the
+upload menu (a hamburger, top-right): `POST /api/mapping/bmps` for the master list, and
+`POST /api/geo/upload` (with a `kind`) for the landcover or overlay.
+
+## The admin upload
+
+One button opens one panel: an administrator picks an `.xlsx` master list (browse by
+clicking the file input, or drag a file onto it) and selecting it uploads it and reports
+what the new active version holds. The server enforces the admin role, so an inspector
+sees its refusal rather than a silent no-op. This is the intake that pairs with the
+retrieval above: upload a version, and the map draws it on the next load.
 
 ## Offline mode
 
@@ -130,6 +144,7 @@ src/mapping/
 │   │             MapDock.tsx        the three buttons and their panels
 │   │             LayerToggles.tsx   a document's layer switches
 │   │             BmpSidebar.tsx     the searchable BMP list over the map
+│   │             UploadMenu.tsx     the hamburger menu: upload the BMP list, landcover, or overlay
 │   ├── store/offlineCache.ts        the three documents cached on the device
 │   ├── map/basemaps.ts              tile registry, colour palettes, hatch fills
 │   │     vectorBasemap.tsx          the vector basemap, drawn
