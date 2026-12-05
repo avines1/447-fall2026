@@ -36,6 +36,8 @@ export interface SavedInspection {
   compliance_status: 'compliant' | 'non-compliant'
   failed_items: { id: string; label: string }[]
   alert_id: number | null
+  /** The Work Control email for a failed inspection: sent, or still to go (the server keeps retrying). */
+  alert_status: 'pending' | 'sent' | 'failed' | null
   box_file_id: string
 }
 

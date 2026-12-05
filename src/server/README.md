@@ -12,6 +12,7 @@ and Box.
 | `db.ts`, `auth.ts` | The database connection, and who is signed in. |
 | `routes/` | One file per route group (`facilities.ts`, `inspections.ts`) with its tests, plus `http.ts`, helpers they share. New routes (admin, invitations) go here. |
 | `services/` | Connections to outside services: Box (`box_storage_service.ts`) and email (`email_service.ts`). |
+| `alerts/` | The Work Control email for a failed inspection: what it says (`alertEmail.ts`), and sending, recording and retrying it (`sendAlert.ts`). |
 | `reports/` | The inspection report PDF. |
 | `scripts/` | Scripts run by hand: `sample-pdf.ts`, `upload-demo.ts`, `send-test-email.ts`. |
 
@@ -137,10 +138,13 @@ What the server does:
    in `inspection.responses`, and the `notes` answer also goes in
    `inspection.notes`). When the inspection is non-compliant, it also inserts a
    `pending` alert to `WORK_CONTROL_EMAIL`.
+7. If the inspection failed, the alert is emailed to Work Control
+   ([Work Control alerts](#work-control-alerts)). The inspection is already
+   saved, so a failed email does not fail the request.
 
 | status | when |
 | --- | --- |
-| `201` | Saved. Body: `inspection_id`, `compliance_status`, `failed_items`, `alert_id` (null when compliant), `box_file_id`. `Location: /api/inspections/:id`. |
+| `201` | Saved. Body: `inspection_id`, `compliance_status`, `failed_items`, `alert_id` and `alert_status` (`sent`, or `failed` / `pending` when the email has not gone yet; both null when compliant), `box_file_id`. `Location: /api/inspections/:id`. |
 | `200` | This `submission_id` was already saved. Same body and `Location` as its `201`. |
 | `400` | Not JSON, over 256 KB, or the wrong shape (including a `submission_id` that is not a UUID). `fields` says which. |
 | `401` / `403` | Not signed in / account deactivated. |
@@ -150,7 +154,6 @@ What the server does:
 | `500` | The stored template is invalid, a failed inspection arrives while `WORK_CONTROL_EMAIL` is unset (it is refused rather than saved without its alert), or the database write failed after the upload. |
 | `502` | The report could not be stored in Box: the upload failed, took over 30 seconds, or Box is not configured. Nothing is saved, so the inspector can retry. The cause is in the server log. |
 
-Not done yet: sending the Work Control email, so alerts stay `pending`.
 
 ## GET /api/inspections/:id/pdf
 
@@ -308,6 +311,46 @@ recipient), and the error never includes the password or the server's reply.
 Each send gives up after 30 seconds. Decide what your route does on failure:
 for example, keep the invitation row and let the admin resend, rather than
 failing the whole request.
+
+## Work Control alerts
+
+When an inspection fails, Work Control gets an email (`alerts/`):
+
+- **What it says:** the BMP's name, MS4 BMP ID, facility type, location (with
+  a map link), outfall and drainage area; the inspection number, category,
+  type and date; the inspector; every failed item with its MDE remedial
+  action; and the inspector's notes. The subject is
+  `Failed BMP inspection: <BMP> (<MS4 id>), <date>`. The failed items come from
+  the same code as the PDF, so the two always agree.
+- **The report:** the PDF is attached. The email also links to
+  `<APP_URL>/api/inspections/:id/pdf`, which needs a signed-in user.
+- **Who gets it:** the `recipient_email` stored on the alert, which is
+  `WORK_CONTROL_EMAIL` when the inspection was saved.
+
+Each alert's row records what happened:
+
+| `status` | meaning |
+| --- | --- |
+| `pending` | Saved, not emailed yet. |
+| `sent` | Emailed; `sent_date` is when. Never sent again. |
+| `failed` | The email could not be sent (server down, wrong login, email not configured). Retried. |
+
+**Retries.** The server retries every `pending` and `failed` alert a minute
+after it starts and then every 10 minutes, oldest first, 25 per run. A retry
+fetches the PDF back from Box; if Box can't return it, the email goes without
+the attachment. Each alert row is locked while it is being sent, so the
+submission and a retry, or two server processes, never email the same alert
+twice. Retries are off, with a warning in the console, when `DATABASE_URL` or
+the email settings are missing.
+
+Settings in `.env`:
+
+| variable | use |
+| --- | --- |
+| `WORK_CONTROL_EMAIL` | Where alerts go. A failed inspection is refused without it. For testing, use your own address. |
+| `APP_URL` | The app's address, e.g. `https://stormwater.umbc.edu`, for the report link. Without it the submission uses the address it was sent to, and a retry leaves the link out (the PDF is still attached). |
+
+Plus the email settings in [Sending email](#sending-email).
 
 ## Inspection report PDF
 

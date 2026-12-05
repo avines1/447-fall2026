@@ -61,6 +61,18 @@ describe("EmailService with EMAIL_TRANSPORT=log", () => {
     assert.match(printed, /\| Line two/);
   });
 
+  test("lists attachments by name and size", async () => {
+    const lines: string[] = [];
+    const email = EmailService.fromEnv({ EMAIL_TRANSPORT: "log" }, (l) => lines.push(l));
+    await email.send({
+      to: "workcontrol@example.edu",
+      subject: "s",
+      text: "t",
+      attachments: [{ filename: "inspection-1.pdf", content: Buffer.from("%PDF-1.7"), contentType: "application/pdf" }],
+    });
+    assert.match(lines.join("\n"), /Attached: inspection-1\.pdf \(8 bytes\)/);
+  });
+
   test("refuses an email with no recipient", async () => {
     const email = EmailService.fromEnv({ EMAIL_TRANSPORT: "log" }, () => {});
     await assert.rejects(email.send({ to: [], subject: "s", text: "t" }), /recipient/);

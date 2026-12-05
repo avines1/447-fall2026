@@ -22,6 +22,15 @@ export interface EmailMessage {
   /** Optional HTML body, shown instead of the text where the client supports it. */
   html?: string;
   replyTo?: string;
+  /** Files sent with the email, e.g. an inspection report PDF. */
+  attachments?: EmailAttachment[];
+}
+
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer | Uint8Array;
+  /** e.g. application/pdf. Worked out from the file name when left out. */
+  contentType?: string;
 }
 
 export interface SentEmail {
@@ -102,6 +111,11 @@ export class EmailService implements EmailSender {
         subject: message.subject,
         text: message.text,
         html: message.html,
+        attachments: message.attachments?.map((a) => ({
+          filename: a.filename,
+          content: Buffer.from(a.content),
+          contentType: a.contentType,
+        })),
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
     } catch (err) {
@@ -121,6 +135,7 @@ export class EmailService implements EmailSender {
           `  From: ${this.from}`,
           `  To: ${to.join(", ")}`,
           `  Subject: ${message.subject}`,
+          ...(message.attachments ?? []).map((a) => `  Attached: ${a.filename} (${a.content.byteLength} bytes)`),
           ...message.text.split("\n").map((line) => `  | ${line}`),
         ].join("\n"),
       );

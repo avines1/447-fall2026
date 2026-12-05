@@ -188,7 +188,13 @@ export default function InspectionPanel({
           {saved.failed_items.length > 0 && (
             <p>Failed items: {saved.failed_items.map((f) => f.label).join(', ')}</p>
           )}
-          {saved.alert_id !== null && <p>Work Control will be alerted.</p>}
+          {saved.alert_id !== null && (
+            <p>
+              {saved.alert_status === 'sent'
+                ? 'Work Control has been emailed about the failed items.'
+                : 'Work Control could not be emailed yet. The server will keep trying, so there is nothing more to do.'}
+            </p>
+          )}
           <p className="insp-help">The report was stored in Box.</p>
           <div className="insp-actions">
             <button type="button" className="insp-button" onClick={() => {

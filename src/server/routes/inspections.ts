@@ -15,6 +15,9 @@ import type { FormValues } from "../../inspections/shared/formFields";
 import { DETAIL_FIELD_IDS, withInspectionDetails } from "../../inspections/shared/inspection";
 import { renderInspectionPdf } from "../reports/inspectionPdf";
 import type { ReportFacility } from "../reports/inspectionPdf";
+import type { EmailSender } from "../services/email_service";
+import { sendAlert } from "../alerts/sendAlert";
+import type { AlertOutcome } from "../alerts/sendAlert";
 
 /** Where inspection reports are kept; BoxStorageService in the running app. */
 export interface ReportStorage {
@@ -29,6 +32,10 @@ export interface InspectionRouteDeps {
   workControlEmail: string | undefined;
   /** Throws when storage is not configured. */
   getStorage: () => ReportStorage;
+  /** Sends the Work Control alert. Throws when email is not configured; the alert is then retried later. */
+  getEmail: () => EmailSender;
+  /** The app's public address (APP_URL), for the report link in alerts. Defaults to the request's own origin. */
+  appUrl?: string;
   /** How long to wait for an upload or download before giving up. */
   uploadTimeoutMs?: number;
 }
@@ -109,7 +116,9 @@ function checkDate(date: string): string | null {
  * The inspection and, when it failed, its pending alert are then written in one
  * transaction, so a failed inspection is never stored without its alert.
  *
- * Not yet: the Work Control email. The alert stays 'pending' until that exists.
+ * Once both are saved, the alert is emailed to Work Control with the report
+ * attached (see alerts/sendAlert.ts). If that fails the inspection still
+ * counts as saved: the alert is marked failed and the server retries it.
  */
 export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
   const app = new Hono();
@@ -203,9 +212,10 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
     `;
 
     let boxFileId: string;
+    let pdf: Uint8Array;
     const submittedAt = new Date();
     try {
-      const pdf = await renderInspectionPdf({
+      pdf = await renderInspectionPdf({
         form,
         answers: values,
         facility,
@@ -264,6 +274,26 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
       return problem(c, 500, "The inspection could not be saved. Please try again.");
     }
 
+    // The inspection is saved; the email can only change how the alert is recorded.
+    let alertStatus: AlertStatus | null = null;
+    if (alertId !== null) {
+      const outcome = await sendAlert(
+        { getSql: deps.getSql, getEmail: deps.getEmail, appUrl: deps.appUrl ?? new URL(c.req.url).origin },
+        alertId,
+        pdf,
+      ).catch((err) => {
+        console.error(`Alert ${alertId} could not be processed; it will be retried:`, err);
+        return "skipped" as AlertOutcome;
+      });
+      if (outcome === "skipped") {
+        // Already sent, or being sent right now, by the background retry.
+        const [row] = await sql<{ status: AlertStatus }[]>`SELECT status FROM alert WHERE alert_id = ${alertId}`;
+        alertStatus = row?.status ?? "pending";
+      } else {
+        alertStatus = outcome;
+      }
+    }
+
     c.header("Location", `/api/inspections/${inspectionId}`);
     return c.json(
       {
@@ -271,6 +301,7 @@ export function createInspectionRoutes(deps: InspectionRouteDeps): Hono {
         compliance_status: complianceStatus,
         failed_items: failed.map((f) => ({ id: f.id, label: f.label })),
         alert_id: alertId,
+        alert_status: alertStatus,
         box_file_id: boxFileId,
       },
       201,
@@ -327,15 +358,22 @@ interface SavedSubmission {
   responses: FormValues;
   form_fields: unknown;
   alert_id: number | null;
+  alert_status: AlertStatus | null;
 }
+
+/** Where a failed inspection's Work Control email stands: sent, waiting, or failed and to be retried. */
+type AlertStatus = "pending" | "sent" | "failed";
 
 function findSubmission(sql: Sql, submissionId: string): Promise<SavedSubmission | undefined> {
   return sql<SavedSubmission[]>`
     SELECT i.inspection_id, i.facility_id, i.template_id, i.compliance_status, i.box_file_id,
            i.responses, t.form_fields,
-           (SELECT a.alert_id FROM alert a WHERE a.inspection_id = i.inspection_id ORDER BY a.alert_id LIMIT 1) AS alert_id
+           a.alert_id, a.status AS alert_status
     FROM inspection i
     JOIN inspection_template t USING (template_id)
+    LEFT JOIN LATERAL (
+      SELECT alert_id, status FROM alert WHERE alert.inspection_id = i.inspection_id ORDER BY alert_id LIMIT 1
+    ) a ON true
     WHERE i.submission_id = ${submissionId}
   `.then(([row]) => row);
 }
@@ -350,6 +388,7 @@ function savedResponse(c: Context, saved: SavedSubmission) {
     compliance_status: saved.compliance_status,
     failed_items: failed.map((f) => ({ id: f.id, label: f.label })),
     alert_id: saved.alert_id,
+    alert_status: saved.alert_status,
     box_file_id: saved.box_file_id,
   }, 200);
 }
