@@ -239,10 +239,11 @@ let sending: Promise<SendResult> | null = null
  * the first one that cannot reach the server, to try again later. One the
  * server refuses (a 4xx) is kept, marked with the reason, and skipped from
  * then on; a server failure (a 5xx, such as Box being down) is retried next
- * time. Calls made while sending is under way share that run, so a draft is
- * never sent twice at once.
+ * time. A 401 (the sign-in expired while the draft waited) is not the draft's
+ * fault, so sending stops and every draft keeps waiting until the inspector is
+ * signed in again. Calls made while sending is under way share that run, so a
+ * draft is never sent twice at once.
  */
-// TODO(auth): a draft sent hours later needs a fresh Auth0 token (UFW-30).
 export function sendDrafts(): Promise<SendResult> {
   sending ??= (async () => {
     let sent = 0
@@ -258,6 +259,7 @@ export function sendDrafts(): Promise<SendResult> {
           offline = true
           break
         }
+        if (err instanceof ApiError && err.status === 401) break
         if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
           await putDraft({ ...draft, refusal: { status: err.status, message: err.message, fields: err.fields, at: new Date().toISOString() } })
         }

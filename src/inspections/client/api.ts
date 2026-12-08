@@ -53,16 +53,45 @@ export class ApiError extends Error {
   }
 }
 
+/** Gets the signed-in user's Auth0 access token (App registers it after sign-in). */
+type TokenGetter = () => Promise<string | undefined>
+let getToken: TokenGetter | null = null
+
+/** Called by App once someone is signed in (null when the dev bypass is on). */
+export function setTokenGetter(getter: TokenGetter | null): void {
+  getToken = getter
+}
+
+/**
+ * `Authorization: Bearer …` for the signed-in user, or no header when there is
+ * no token (dev bypass, signed out, or Auth0 unreachable). A cached token comes
+ * back at once; a renewal that cannot reach Auth0 gives up after 5s rather than
+ * holding the request, which then fails like any other offline request.
+ */
+export async function authHeaders(): Promise<Record<string, string>> {
+  if (!getToken) return {}
+  try {
+    const token = await Promise.race([
+      getToken(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('token timeout')), 5000)),
+    ])
+    return token ? { Authorization: `Bearer ${token}` } : {}
+  } catch {
+    return {}
+  }
+}
+
 /** Send a request and return the response, or throw an ApiError if it failed.
  * A deadline (AbortController) means a stalled upload or a captive portal never
  * hangs the UI. Callers pass a timeout: reads 6s, a workbook upload 20s. */
-// TODO(auth): send the Auth0 access token once the server checks it (UFW-30).
 async function send(path: string, init?: RequestInit, timeoutMs = 0): Promise<Response> {
   let res: Response
+  const headers = new Headers(init?.headers)
+  for (const [name, value] of Object.entries(await authHeaders())) headers.set(name, value)
   const controller = timeoutMs > 0 ? new AbortController() : null
   const timer = timeoutMs > 0 ? setTimeout(() => controller?.abort(), timeoutMs) : null
   try {
-    res = await fetch(path, controller ? { ...(init ?? {}), signal: controller.signal } : init)
+    res = await fetch(path, { ...(init ?? {}), headers, ...(controller ? { signal: controller.signal } : {}) })
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   } finally {

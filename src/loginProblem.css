@@ -1,0 +1,40 @@
+/* ---- Sign-in problems (failed sign-in, account not added, deactivated) ----
+   Same black page and gold heading as the login screen (App.css .login-*). */
+
+.login-problem {
+  max-width: min(640px, 90vw);
+  padding: 24px;
+  gap: 20px;
+}
+
+.login-problem-text {
+  color: #e8e8e8;
+  font-size: 18px;
+  line-height: 1.5;
+}
+.login-problem-text p { margin: 0 0 10px; }
+.login-problem-text b { color: #fff; }
+
+.login-problem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.login-problem-primary,
+.login-problem-secondary {
+  min-width: 160px;
+  padding: 14px 24px;
+  border-radius: 12px;
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.login-problem-primary { background: #FDB515; color: #000; border: none; }
+.login-problem-primary:hover { background: #ffc13b; }
+.login-problem-secondary { background: transparent; color: #fff; border: 2px solid #6a6a6a; }
+.login-problem-secondary:hover { border-color: #fff; }
+.login-problem-primary:focus-visible,
+.login-problem-secondary:focus-visible { outline: 3px solid white; outline-offset: 4px; }

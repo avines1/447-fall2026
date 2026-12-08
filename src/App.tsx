@@ -4,6 +4,8 @@ import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
 import UploadMenu from './mapping/client/components/UploadMenu'
 import ManageInspectors from './admin/client/components/ManageInspectors'
 import { fetchMe } from './admin/client/api'
+import { setTokenGetter } from './inspections/client/api'
+import { AccessGate, LoginProblem } from './LoginProblem'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
 import DraftSync from './inspections/client/components/DraftSync'
 import type { FacilityLookup } from './inspections/client/components/InspectionPanel'
@@ -58,8 +60,14 @@ function App() {
     isAuthenticated,
     error,
     loginWithRedirect,
+    getAccessTokenSilently,
+    logout,
     user
   } = useAuth0();
+  const logOut = () => logout({ logoutParams: { returnTo: window.location.origin } })
+  // Straight to Google's account picker, skipping Auth0's own login page: UMBC
+  // accounts and contractors' own accounts are both Google accounts.
+  const logIn = () => loginWithRedirect({ authorizationParams: { connection: 'google-oauth2' } })
 
   const signedIn = SKIP_AUTH || isAuthenticated
   const inspectorName = SKIP_AUTH ? 'Dev user (login bypassed)' : user?.name
@@ -71,8 +79,18 @@ function App() {
   }
 
   if(error && !SKIP_AUTH) {
+    // Auth0 itself refused the sign-in (e.g. a misconfigured callback URL, or the
+    // person cancelled). Clear the error from the address on retry.
     return (
-      <p>Error: {error.message}</p>
+      <LoginProblem
+        title="Sign-in failed"
+        actions={[
+          { label: 'Try again', onClick: logIn },
+          { label: 'Back to login', onClick: () => window.location.assign(window.location.origin) },
+        ]}
+      >
+        <p>{error.message}</p>
+      </LoginProblem>
     )
   }
 
@@ -82,20 +100,28 @@ function App() {
         <div className="login-content">
           <h1>Log In with UMBC Account to View Map</h1>
 
-          <button className="login-button" onClick={() => loginWithRedirect()}>LOG IN</button>
+          <button className="login-button" onClick={logIn}>LOG IN</button>
         </div>
       </div>
     );
   }
 
-  return <InspectionPage inspectorName={inspectorName} />
+  // Every API call now carries this user's Auth0 access token. Set here, during
+  // render, so it is in place before the page's own effects make their first
+  // requests (a parent's effects run after its children's).
+  setTokenGetter(() => getAccessTokenSilently())
+  return (
+    <AccessGate email={user?.email} onLogout={logOut}>
+      <InspectionPage inspectorName={inspectorName} onLogout={logOut} />
+    </AccessGate>
+  )
 }
 
 // I render the page the reader sees: an app-chrome header — the UMBC mark, the
 // product name, and a live/offline pill — above the map and its inspection form.
 // The header is mine (the app's), not the subsystem's; the subsystem only
 // reports its status through onStatus, which I use to set the pill.
-function InspectionPage({ inspectorName }: { inspectorName?: string }) {
+function InspectionPage({ inspectorName, onLogout }: { inspectorName?: string; onLogout?: () => void }) {
   // I stay null until the first connectivity probe answers; then true = the wire
   // was reached, false = offline. The pill reads from this, and the watcher keeps
   // it current for the whole visit (a signal that drops or returns flips it).
@@ -165,6 +191,12 @@ function InspectionPage({ inspectorName }: { inspectorName?: string }) {
         {isAdmin && <ManageInspectors />}
         <UploadMenu />
         <DraftSync />
+        {/* Not shown with the dev bypass, where nobody is signed in to Auth0. */}
+        {onLogout && (
+          <button type="button" className="logout-button" onClick={onLogout} title={inspectorName ? `Signed in as ${inspectorName}` : undefined}>
+            Log out
+          </button>
+        )}
       </header>
       <MapSubsystem onSelect={setSelected} online={online ?? undefined} />
       {selected && (

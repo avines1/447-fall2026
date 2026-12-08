@@ -76,10 +76,21 @@ session themselves.
   that skips the login screen), every request is the `app_user` whose email is
   `DEV_USER_EMAIL` (default `dev@umbc.edu`). Production builds and tsx scripts
   ignore the flag.
-- **Otherwise** nobody is signed in and every request gets `401`. Checking the
-  Auth0 token on the server is not built yet; it plugs in at the `TODO(auth)`
-  in `auth.ts`. The browser will need to request an Auth0 access token for an
-  API audience and send it as `Authorization: Bearer …`.
+- **Otherwise** the request must carry an Auth0 access token as
+  `Authorization: Bearer …` (the browser adds it to every API call after
+  sign-in). `auth.ts` checks it was signed by the tenant's key (RS256), issued
+  by the tenant, for the API in `src/auth0Config.ts`, and not expired, then
+  looks the user up by the email the post-login Action puts in the token
+  (`https://umbc-bmp/email`). No token, a bad one, or an email that was never
+  added gets `401`; only people added to `app_user` get in.
+- **First sign-in.** An invited person (inactive, with an open row in
+  `invitations`) is activated and the invitation marked accepted. Someone an
+  administrator removed has no open invitation, so they stay inactive and get
+  `403`.
+
+Auth0 setup the server relies on (see `src/auth0Config.ts`): an API with the
+identifier `https://umbc-bmp-api`, and a post-login Action that runs
+`api.accessToken.setCustomClaim('https://umbc-bmp/email', event.user.email)`.
 
 ## Facilities
 

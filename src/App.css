@@ -205,3 +205,18 @@
 .upload-status--error {
   color: #d99a1c;
 }
+/* ---- Log out (right end of the header, after the upload and sync buttons) ---- */
+.logout-button {
+  margin-left: 10px;
+  background: transparent;
+  color: #fff;
+  border: 1px solid #6a6a6a;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+.logout-button:hover { border-color: #fff; }
+.logout-button:focus-visible { outline: 3px solid white; outline-offset: 3px; }

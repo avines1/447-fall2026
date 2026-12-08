@@ -11,7 +11,7 @@
     "seed:templates": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local db/seeds/seed-templates.ts",
     "seed:facilities": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local db/seeds/seed-facilities.ts",
     "seed:geo": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local db/seeds/seed-geo.ts",
-    "test:server": "tsx --test src/server/**/*.test.ts db/seeds/*.test.ts",
+    "test:server": "tsx --test src/server/*.test.ts src/server/**/*.test.ts db/seeds/*.test.ts",
     "pdf:sample": "tsx src/server/scripts/sample-pdf.ts",
     "email:test": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/scripts/send-test-email.ts"
   },
@@ -19,6 +19,7 @@
     "@auth0/auth0-react": "^2.28.2",
     "box-node-sdk": "10.17.0",
     "hono": "^4.13.8",
+    "jose": "^6.3.0",
     "leaflet": "^1.9.4",
     "nodemailer": "^10.6.0",
     "pdf-lib": "^1.17.1",

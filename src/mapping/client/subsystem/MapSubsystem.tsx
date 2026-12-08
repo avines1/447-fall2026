@@ -12,6 +12,7 @@ import { detectOverlayMapping, detectJoinField, applyOverlayToBmps, overlayPrope
 import type { BMP } from '../../shared/types'
 import type { Basemap } from '../map/basemaps'
 import type { GeoDocument } from '../../shared/basemap'
+import { authHeaders } from '../../../inspections/client/api'
 import '../map.css'
 
 const BASEMAP_KEY = 'umbc-bmp-basemap-v1'
@@ -241,9 +242,11 @@ export default function MapSubsystem({
         try {
           const res = await fetch('/api/mapping/bmps', {
             signal: ctrl.signal,
-            headers: version !== null ? { 'if-none-match': `"${version}"` } : {},
+            headers: { ...(await authHeaders()), ...(version !== null ? { 'if-none-match': `"${version}"` } : {}) },
           })
           if (res.status === 304) return cached
+          // An error reply (e.g. 401 when the sign-in expired) must not replace the cached list.
+          if (!res.ok) return cached
           const text = await res.text()
           await putDoc(handle, 'bmps', text)
           return text
@@ -275,9 +278,11 @@ export default function MapSubsystem({
         try {
           const res = await fetch(`/api/geo/${kind}`, {
             signal: ctrl.signal,
-            headers: hash !== null ? { 'if-none-match': `"${hash}"` } : {},
+            headers: { ...(await authHeaders()), ...(hash !== null ? { 'if-none-match': `"${hash}"` } : {}) },
           })
           if (res.status === 304) return cached
+          // An error reply (e.g. 401 when the sign-in expired) must not replace the cached map.
+          if (!res.ok) return cached
           const text = await res.text()
           await putDoc(handle, kind, text)
           return text
