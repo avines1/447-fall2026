@@ -2,6 +2,7 @@ import "./App.css"
 import { useEffect, useState } from 'react'
 import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
 import UploadMenu from './mapping/client/components/UploadMenu'
+import ManageInspectors from './admin/client/components/ManageInspectors'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
 import DraftSync from './inspections/client/components/DraftSync'
 import type { FacilityLookup } from './inspections/client/components/InspectionPanel'
@@ -146,6 +147,7 @@ function InspectionPage({ inspectorName }: { inspectorName?: string }) {
         >
           {online === null ? 'Checking…' : online ? 'Live' : 'Offline'}
         </span>
+        <ManageInspectors />
         <UploadMenu />
         <DraftSync />
       </header>

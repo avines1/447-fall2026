@@ -75,7 +75,7 @@ async function send(path: string, init?: RequestInit, timeoutMs = 0): Promise<Re
   return res
 }
 
-async function request<T>(path: string, init?: RequestInit, timeoutMs = 0): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, timeoutMs = 0): Promise<T> {
   return (await send(path, init, timeoutMs)).json() as Promise<T>
 }
 

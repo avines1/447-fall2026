@@ -1,0 +1,167 @@
+/* ---- Manage inspectors (administrator panel, opened from the header) ---- */
+/* Same look as the upload panel: a dark card under its header button,
+   absolutely positioned so opening it never pushes the map down. */
+
+.admin-menu {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-right: 10px;
+}
+
+.admin-button {
+  background-color: #FDB515;
+  color: #1a1a1a;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+.admin-button:hover { background-color: #ffc13b; }
+.admin-button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+
+.admin-panel {
+  position: absolute;
+  top: 42px;
+  right: 0;
+  width: min(640px, 94vw);
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 20px 20px;
+  background: #141414;
+  color: #fff;
+  border: 1px solid #2a2a2a;
+  border-radius: 10px;
+  z-index: 1000;
+  text-align: left;
+}
+
+.admin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.admin-head h2 { margin: 0; font-size: 18px; }
+.admin-panel h3 { margin: 0 0 6px; font-size: 15px; color: #FDB515; }
+
+.admin-close {
+  background: none;
+  border: none;
+  color: #e8e8e8;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+.admin-close:hover { color: #fff; text-decoration: underline; }
+
+.admin-help { margin: 0 0 10px; font-size: 13px; color: #cfcfcf; line-height: 1.4; }
+
+.admin-invite {
+  padding-bottom: 16px;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+.admin-fields {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 0.9fr;
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .admin-fields { grid-template-columns: 1fr; }
+}
+
+.admin-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #e8e8e8; }
+.admin-field input,
+.admin-field select {
+  font: inherit;
+  font-size: 14px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid #4a4a4a;
+  background: #1b1b1b;
+  color: #fff;
+}
+.admin-field input:focus-visible,
+.admin-field select:focus-visible { outline: 2px solid #FDB515; outline-offset: 1px; }
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.admin-primary,
+.admin-secondary,
+.admin-danger,
+.admin-remove {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.admin-primary { background: #FDB515; color: #1a1a1a; border: none; }
+.admin-primary:hover:not(:disabled) { background: #ffc13b; }
+.admin-secondary { background: transparent; color: #fff; border: 1px solid #6a6a6a; }
+.admin-secondary:hover:not(:disabled) { border-color: #fff; }
+.admin-danger { background: #C8102E; color: #fff; border: none; }
+.admin-danger:hover:not(:disabled) { background: #e0233f; }
+.admin-remove { background: transparent; color: #ff8a8a; border: 1px solid #7a2a2a; padding: 5px 12px; font-size: 13px; }
+.admin-remove:hover { border-color: #ff8a8a; }
+.admin-panel button:disabled { opacity: 0.55; cursor: default; }
+.admin-panel button:focus-visible { outline: 2px solid #FDB515; outline-offset: 2px; }
+
+.admin-empty { margin: 0; font-size: 13px; color: #cfcfcf; display: flex; flex-direction: column; align-items: start; gap: 8px; }
+.admin-ok { color: #4cc26a; font-size: 13px; }
+.admin-error { color: #ff8a8a; font-size: 13px; margin: 0; }
+
+.admin-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+
+.admin-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto 80px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid #242424;
+}
+.admin-row:first-child { border-top: none; }
+.admin-row--removed .admin-who { opacity: 0.55; }
+
+.admin-who { display: flex; flex-direction: column; min-width: 0; }
+.admin-name { font-weight: 700; font-size: 14px; }
+.admin-email { font-size: 13px; color: #bdbdbd; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.admin-role,
+.admin-status {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.admin-role { background: #2a2a2a; color: #e8e8e8; }
+.admin-role--admin { background: #FDB515; color: #1a1a1a; }
+.admin-status--active { background: #1f5f33; color: #fff; }
+.admin-status--invited { background: #5a4a12; color: #ffe08a; }
+.admin-status--removed { background: #3a3a3a; color: #bdbdbd; }
+
+.admin-confirm {
+  grid-column: 1 / -1;
+  padding: 10px 12px;
+  border: 1px solid #7a2a2a;
+  border-radius: 8px;
+  background: #1f1414;
+}
+.admin-confirm p { margin: 0; font-size: 13px; line-height: 1.4; }
+.admin-confirm .admin-actions { margin-top: 10px; }
