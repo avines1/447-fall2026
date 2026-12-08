@@ -1,15 +1,16 @@
 import { request } from '../../inspections/client/api'
 
 /**
- * The calls the Manage inspectors screen makes. The server routes behind them are
- * not built yet; until they are, the screen shows that its server part is not
- * connected. Each route must check that the signed-in user is an administrator.
+ * The calls the Manage inspectors screen makes (server: routes/admin.ts). Each
+ * route checks that the signed-in user is an active administrator.
  *
  *   GET  /api/admin/users                    → { users: ManagedUser[] }
  *   POST /api/admin/invitations              body { name, email, role }
- *                                            → 201 { user: ManagedUser } (status 'invited')
- *                                            409 if the email already has an account
+ *                                            → 201 { user: ManagedUser, emailed, emailError? }
+ *                                              (status 'invited'; emailed false if the email failed)
+ *                                            409 if the email already has access
  *   POST /api/admin/users/:userId/deactivate → { user: ManagedUser } (status 'removed')
+ *                                            409 for your own account
  *
  * Errors use the app's usual body, { error: "message" }, which the screen shows as is.
  * "Remove" deactivates (app_user.is_active = false); it never deletes the row, so
@@ -53,12 +54,19 @@ export async function fetchUsers(): Promise<ManagedUser[]> {
   return (await request<{ users: ManagedUser[] }>('/api/admin/users', undefined, 6000)).users
 }
 
-export async function inviteUser(invitation: Invitation): Promise<ManagedUser> {
-  return (await request<{ user: ManagedUser }>('/api/admin/invitations', {
+export interface InviteResult {
+  user: ManagedUser
+  /** Whether the invitation email went out. The person is added either way. */
+  emailed: boolean
+  emailError?: string
+}
+
+export async function inviteUser(invitation: Invitation): Promise<InviteResult> {
+  return request<InviteResult>('/api/admin/invitations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(invitation),
-  }, 15_000)).user
+  }, 40_000)
 }
 
 export async function removeUser(userId: number): Promise<ManagedUser> {

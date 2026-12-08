@@ -4,6 +4,7 @@ import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
 import UploadMenu from './mapping/client/components/UploadMenu'
 import ManageInspectors from './admin/client/components/ManageInspectors'
 import { fetchMe } from './admin/client/api'
+import type { CurrentUser } from './admin/client/api'
 import { setTokenGetter } from './inspections/client/api'
 import { AccessGate, LoginProblem } from './LoginProblem'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
@@ -136,13 +137,13 @@ function InspectionPage({ inspectorName, onLogout }: { inspectorName?: string; o
   // Administrator-only screens (Manage inspectors) show only to an active admin.
   // Asked again whenever the connection comes back, so an admin who opened the
   // app offline still gets them; anyone else, or no answer, keeps them hidden.
-  const [isAdmin, setIsAdmin] = useState(false)
+  const [me, setMe] = useState<CurrentUser | null>(null)
   useEffect(() => {
     if (online !== true) return
     let current = true
     fetchMe().then(
-      (me) => { if (current) setIsAdmin(me.role === 'admin') },
-      () => { if (current) setIsAdmin(false) },
+      (user) => { if (current) setMe(user) },
+      () => { if (current) setMe(null) },
     )
     return () => { current = false }
   }, [online])
@@ -188,7 +189,7 @@ function InspectionPage({ inspectorName, onLogout }: { inspectorName?: string; o
         >
           {online === null ? 'Checking…' : online ? 'Live' : 'Offline'}
         </span>
-        {isAdmin && <ManageInspectors />}
+        {me?.role === 'admin' && <ManageInspectors currentUserId={me.user_id} />}
         <UploadMenu />
         <DraftSync />
         {/* Not shown with the dev bypass, where nobody is signed in to Auth0. */}

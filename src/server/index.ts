@@ -9,6 +9,7 @@ import { startAlertRetries } from './alerts/sendAlert'
 import { createMappingRoutes } from './routes/mapping'
 import { createGeoRoutes } from './routes/geo'
 import { createMeRoutes } from './routes/me'
+import { createAdminRoutes } from './routes/admin'
 
 const app = new Hono()
 
@@ -27,6 +28,14 @@ app.get('/api/health', (c) => c.json({ ok: true, service: 'umbc-bmp-inspector' }
 
 // Who is signed in, and their role (the app shows admin-only screens to admins).
 app.route('/api/me', createMeRoutes({ resolveUser: defaultResolveUser(getSql) }))
+
+// Manage inspectors (administrators only): list, add (emails them), remove.
+app.route('/api/admin', createAdminRoutes({
+  getSql,
+  resolveUser: defaultResolveUser(getSql),
+  getEmail: getEmailService,
+  appUrl: process.env.APP_URL,
+}))
 
 app.route('/api/facilities', createFacilityRoutes({
   getSql,

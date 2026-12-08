@@ -20,11 +20,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 /**
  * The administrator's screen for adding and removing inspectors (and other
  * administrators). A header button opens it as a panel over the map. Adding
- * someone sends them an invitation by email; they get access when they first
+ * someone emails them how to sign in; they get access when they first
  * sign in with that Google account. Removing someone deactivates them: they can
  * no longer sign in, and their past inspections are kept.
  */
-export default function ManageInspectors() {
+export default function ManageInspectors({ currentUserId }: { currentUserId?: number }) {
   const [open, setOpen] = useState(false)
   const [users, setUsers] = useState<Users>({ state: 'loading' })
 
@@ -78,7 +78,7 @@ export default function ManageInspectors() {
             disabled={users.state === 'missing'}
             onInvited={replace}
           />
-          <UserList users={users} onRetry={load} onRemoved={replace} />
+          <UserList users={users} currentUserId={currentUserId} onRetry={load} onRemoved={replace} />
         </section>
       )}
     </div>
@@ -107,9 +107,11 @@ function InviteForm({ existing, disabled, onInvited }: {
     setBusy(true)
     setResult(null)
     try {
-      const user = await inviteUser(trimmed)
+      const { user, emailed } = await inviteUser(trimmed)
       onInvited(user)
-      setResult({ ok: true, text: `Invitation sent to ${user.email}.` })
+      setResult(emailed
+        ? { ok: true, text: `Added ${user.email} and emailed them how to sign in.` }
+        : { ok: false, text: `Added ${user.email}, but the email to them couldn’t be sent. Let them know to sign in with Google using this address.` })
       setName('')
       setEmail('')
       setRole('inspector')
@@ -124,8 +126,8 @@ function InviteForm({ existing, disabled, onInvited }: {
     <form className="admin-invite" onSubmit={submit} noValidate>
       <h3>Add a person</h3>
       <p className="admin-help">
-        They get an email invitation and can sign in with that Google account. UMBC staff use
-        their UMBC address; contractors can use their own Google account.
+        They’ll get an email telling them to sign in with Google using this address. UMBC staff use their UMBC
+        address; contractors can use their own Google account.
       </p>
       <div className="admin-fields">
         <label className="admin-field">
@@ -146,7 +148,7 @@ function InviteForm({ existing, disabled, onInvited }: {
       </div>
       <div className="admin-actions">
         <button type="submit" className="admin-primary" disabled={disabled || busy}>
-          {busy ? 'Sending…' : 'Send invitation'}
+          {busy ? 'Adding…' : 'Add person'}
         </button>
         {result && (
           <span className={result.ok ? 'admin-ok' : 'admin-error'} role={result.ok ? 'status' : 'alert'}>{result.text}</span>
@@ -156,8 +158,9 @@ function InviteForm({ existing, disabled, onInvited }: {
   )
 }
 
-function UserList({ users, onRetry, onRemoved }: {
+function UserList({ users, currentUserId, onRetry, onRemoved }: {
   users: Users
+  currentUserId?: number
   onRetry: () => void
   onRemoved: (user: ManagedUser) => void
 }) {
@@ -186,14 +189,14 @@ function UserList({ users, onRetry, onRemoved }: {
         <p className="admin-empty">Nobody has been added yet.</p>
       ) : (
         <ul className="admin-list">
-          {list.map((u) => <UserRow key={u.user_id} user={u} onRemoved={onRemoved} />)}
+          {list.map((u) => <UserRow key={u.user_id} user={u} isYou={u.user_id === currentUserId} onRemoved={onRemoved} />)}
         </ul>
       )}
     </div>
   )
 }
 
-function UserRow({ user, onRemoved }: { user: ManagedUser; onRemoved: (user: ManagedUser) => void }) {
+function UserRow({ user, isYou, onRemoved }: { user: ManagedUser; isYou: boolean; onRemoved: (user: ManagedUser) => void }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -214,12 +217,12 @@ function UserRow({ user, onRemoved }: { user: ManagedUser; onRemoved: (user: Man
   return (
     <li className={`admin-row admin-row--${user.status}`}>
       <div className="admin-who">
-        <span className="admin-name">{user.name}</span>
+        <span className="admin-name">{user.name}{isYou && <span className="admin-you"> (you)</span>}</span>
         <span className="admin-email">{user.email}</span>
       </div>
       <span className={`admin-role admin-role--${user.role}`}>{ROLE_LABEL[user.role]}</span>
       <span className={`admin-status admin-status--${user.status}`}>{STATUS_LABEL[user.status]}</span>
-      {user.status !== 'removed' && !confirming && (
+      {user.status !== 'removed' && !isYou && !confirming && (
         <button type="button" className="admin-remove" onClick={() => setConfirming(true)}>Remove</button>
       )}
       {confirming && (

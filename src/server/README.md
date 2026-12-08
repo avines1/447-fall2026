@@ -92,6 +92,21 @@ Auth0 setup the server relies on (see `src/auth0Config.ts`): an API with the
 identifier `https://umbc-bmp-api`, and a post-login Action that runs
 `api.accessToken.setCustomClaim('https://umbc-bmp/email', event.user.email)`.
 
+## Managing inspectors (`/api/admin`)
+
+The routes behind the admin's Inspectors screen (`routes/admin.ts`). Every one
+needs a signed-in, active administrator: `401` when signed out, `403` otherwise.
+
+| Route | Does |
+|---|---|
+| `GET /api/admin/users` | Everyone in `app_user`, with `status`: `active`, `invited` (open invitation), or `removed` |
+| `POST /api/admin/invitations` `{ name, email, role }` | Adds the person as inactive with an open invitation and emails them how to sign in (`201`, with `emailed: true`, or `emailed: false` and `emailError` if the email failed; they are added either way). The email is stored lowercase. `422` lists bad fields; `409` if the email is already active or invited. Someone removed earlier is invited again with the new name and role. |
+| `POST /api/admin/users/:userId/deactivate` | Sets `is_active = false` and cancels any open invitation, so their next sign-in gets `403`. The row stays, so their inspections keep their inspector. `409` for your own account, `404` for an unknown id. |
+
+The email names who added them and links to the app (`APP_URL`, or the
+request's origin) with "sign in with Google using this address". Their first
+sign-in activates them.
+
 ## Facilities
 
 All three routes need a signed-in, active user (`401` / `403`, as below). An id
