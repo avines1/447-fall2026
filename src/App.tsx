@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import MapSubsystem from './mapping/client/subsystem/MapSubsystem'
 import UploadMenu from './mapping/client/components/UploadMenu'
 import ManageInspectors from './admin/client/components/ManageInspectors'
+import { fetchMe } from './admin/client/api'
 import InspectionPanel from './inspections/client/components/InspectionPanel'
 import DraftSync from './inspections/client/components/DraftSync'
 import type { FacilityLookup } from './inspections/client/components/InspectionPanel'
@@ -105,6 +106,20 @@ function InspectionPage({ inspectorName }: { inspectorName?: string }) {
     const watch = watchConnection((isOnline) => setOnline(isOnline))
     return () => watch.stop()
   }, [])
+
+  // Administrator-only screens (Manage inspectors) show only to an active admin.
+  // Asked again whenever the connection comes back, so an admin who opened the
+  // app offline still gets them; anyone else, or no answer, keeps them hidden.
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => {
+    if (online !== true) return
+    let current = true
+    fetchMe().then(
+      (me) => { if (current) setIsAdmin(me.role === 'admin') },
+      () => { if (current) setIsAdmin(false) },
+    )
+    return () => { current = false }
+  }, [online])
   // I remember the BMP the reader has in hand — a pin or a sidebar row sets it,
   // the panel's onClose clears it.
   const [selected, setSelected] = useState<BMP | null>(null)
@@ -147,7 +162,7 @@ function InspectionPage({ inspectorName }: { inspectorName?: string }) {
         >
           {online === null ? 'Checking…' : online ? 'Live' : 'Offline'}
         </span>
-        <ManageInspectors />
+        {isAdmin && <ManageInspectors />}
         <UploadMenu />
         <DraftSync />
       </header>

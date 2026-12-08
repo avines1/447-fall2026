@@ -37,6 +37,18 @@ export interface Invitation {
   role: Role
 }
 
+/** The signed-in user, from GET /api/me. */
+export interface CurrentUser {
+  user_id: number
+  name: string
+  email: string
+  role: Role
+}
+
+export async function fetchMe(): Promise<CurrentUser> {
+  return (await request<{ user: CurrentUser }>('/api/me', undefined, 6000)).user
+}
+
 export async function fetchUsers(): Promise<ManagedUser[]> {
   return (await request<{ users: ManagedUser[] }>('/api/admin/users', undefined, 6000)).users
 }

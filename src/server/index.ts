@@ -8,6 +8,7 @@ import { emailConfigFromEnv, getEmailService } from './services/email_service'
 import { startAlertRetries } from './alerts/sendAlert'
 import { createMappingRoutes } from './routes/mapping'
 import { createGeoRoutes } from './routes/geo'
+import { createMeRoutes } from './routes/me'
 
 const app = new Hono()
 
@@ -23,6 +24,9 @@ app.get('/api/hello', (c) => {
 // A health probe that reads no DB or Box, so the client's connectivity check has
 // something to hit even when those services are down.
 app.get('/api/health', (c) => c.json({ ok: true, service: 'umbc-bmp-inspector' }))
+
+// Who is signed in, and their role (the app shows admin-only screens to admins).
+app.route('/api/me', createMeRoutes({ resolveUser: defaultResolveUser(getSql) }))
 
 app.route('/api/facilities', createFacilityRoutes({
   getSql,
